@@ -55,6 +55,8 @@ CREATE TABLE IF NOT EXISTS passkeys (
   sign_count INTEGER NOT NULL DEFAULT 0, label TEXT NOT NULL DEFAULT '', created TEXT NOT NULL, last_used TEXT);
 CREATE TABLE IF NOT EXISTS enroll_tokens (
   token_hash TEXT PRIMARY KEY, expires TEXT NOT NULL, used INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS challenges (
+  id TEXT PRIMARY KEY, challenge BLOB NOT NULL, purpose TEXT NOT NULL, expires TEXT NOT NULL);
 """
 
 # Columns added after the first release. Each is added once, if missing.

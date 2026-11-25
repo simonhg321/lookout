@@ -20,6 +20,7 @@ RP_NAME = "Lookout"
 ORIGIN = os.environ.get("LOOKOUT_ORIGIN", "https://instockornot.club")
 USER = "simon"
 TOKEN_TTL = 600
+CHALLENGE_TTL = 300
 
 
 class PasskeyError(Exception):
@@ -113,6 +114,34 @@ def finish_authentication(con, credential, challenge):
     con.execute("UPDATE passkeys SET sign_count=?, last_used=? WHERE id=?", (v.new_sign_count, db.now(), row["id"]))
     con.commit()
     return row["id"]
+
+
+def save_challenge(con, challenge, purpose):
+    """Keep a challenge on the server until it is taken once. Returns its id."""
+    cid = secrets.token_urlsafe(16)
+    expires = (dt.datetime.now(dt.timezone.utc) + dt.timedelta(seconds=CHALLENGE_TTL)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    con.execute("DELETE FROM challenges WHERE expires<=?", (db.now(),))
+    con.execute("INSERT INTO challenges(id, challenge, purpose, expires) VALUES(?,?,?,?)",
+                (cid, challenge, purpose, expires))
+    con.commit()
+    return cid
+
+
+def take_challenge(con, cid, purpose):
+    """Return the challenge and delete it, so it can never be taken again. Wrong purpose does not consume it."""
+    gone = PasskeyError("This sign-in attempt has expired. Try again.")
+    if not isinstance(cid, str):
+        raise gone
+    row = con.execute("SELECT challenge FROM challenges WHERE id=? AND purpose=? AND expires>?",
+                      (cid, purpose, db.now())).fetchone()
+    if row is None:
+        raise gone
+    n = con.execute("DELETE FROM challenges WHERE id=? AND purpose=? AND expires>?",
+                    (cid, purpose, db.now())).rowcount
+    con.commit()
+    if n != 1:
+        raise gone
+    return bytes(row["challenge"])
 
 
 def list_passkeys(con):

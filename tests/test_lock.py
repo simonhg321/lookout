@@ -292,3 +292,21 @@ def test_signin_next_must_be_local(client, con):
     assert b"evil.example" not in client.get("/signin?next=//evil.example/x").data
     assert b"evil.example" not in client.get("/signin?next=https://evil.example/").data
     assert b"/feed" in client.get("/signin?next=/feed").data
+
+
+def test_old_cookie_cannot_replay_assertion(client, con):
+    auth = enroll(client, con)
+    client.post("/signout", headers=ORIGIN)
+    opts = post_json(client, "/signin/options", {}).get_data(as_text=True)
+    saved = client.get_cookie("lk_session").value
+    cred = auth.get(opts)
+    assert post_json(client, "/signin/verify", {"credential": cred}).status_code == 200
+    client.post("/signout", headers=ORIGIN)
+    client.set_cookie("lk_session", saved)
+    # Many synced passkeys never count up, so the library's counter check cannot be what stops a replay.
+    con.execute("UPDATE passkeys SET sign_count=0")
+    con.commit()
+    r = post_json(client, "/signin/verify", {"credential": cred})
+    assert 400 <= r.status_code < 500
+    assert client.post("/new", data={"title": "x"}, headers=ORIGIN).status_code == 403
+    assert counts(con)[0] == 0

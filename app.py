@@ -15,7 +15,6 @@ import markdown
 from flask import (Blueprint, Flask, Response, abort, current_app, g, jsonify, redirect, render_template, request,
                    session, url_for)
 from markupsafe import Markup
-from webauthn.helpers import base64url_to_bytes, bytes_to_base64url
 
 import db
 import passkeys
@@ -325,18 +324,18 @@ def safe_next(n):
 
 
 def _keep_challenge(purpose, chal):
-    session["chal"] = {"p": purpose, "c": bytes_to_base64url(chal)}
+    """The challenge lives on the server; the cookie only carries its id."""
+    session["chal"] = passkeys.save_challenge(g.con, chal, purpose)
 
 
 def _take_challenge(purpose):
-    """Remove the stored challenge before anything is verified, so it works once and only for its purpose."""
-    c = session.pop("chal", None)
-    if isinstance(c, dict) and c.get("p") == purpose and isinstance(c.get("c"), str):
-        try:
-            return base64url_to_bytes(c["c"])
-        except ValueError:
-            return None
-    return None
+    """Delete the challenge before anything is verified, so it works once and only for its purpose.
+    Returns None when it is missing, expired, used or for the other purpose."""
+    cid = session.pop("chal", None)
+    try:
+        return passkeys.take_challenge(g.con, cid, purpose)
+    except passkeys.PasskeyError:
+        return None
 
 
 def _json_body():

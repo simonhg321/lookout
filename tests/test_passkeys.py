@@ -130,3 +130,35 @@ def test_enrolling_same_authenticator_twice_is_a_plain_error(con):
         passkeys.finish_registration(con, auth.create(opts), chal, "again", token)
     assert len(passkeys.list_passkeys(con)) == 1
     assert passkeys.token_ok(con, token)  # the failed save rolled the token back
+
+
+def test_challenge_single_use(con):
+    cid = passkeys.save_challenge(con, b"abc", "auth")
+    assert passkeys.take_challenge(con, cid, "auth") == b"abc"
+    with pytest.raises(PasskeyError, match="expired"):
+        passkeys.take_challenge(con, cid, "auth")
+
+
+def test_challenge_wrong_purpose(con):
+    cid = passkeys.save_challenge(con, b"abc", "reg")
+    with pytest.raises(PasskeyError):
+        passkeys.take_challenge(con, cid, "auth")
+    # a wrong-purpose attempt must not consume it
+    assert passkeys.take_challenge(con, cid, "reg") == b"abc"
+
+
+def test_challenge_expires(con):
+    cid = passkeys.save_challenge(con, b"abc", "auth")
+    con.execute("UPDATE challenges SET expires='2000-01-01T00:00:00Z'")
+    con.commit()
+    with pytest.raises(PasskeyError):
+        passkeys.take_challenge(con, cid, "auth")
+    passkeys.save_challenge(con, b"x", "auth")  # also sweeps expired rows
+    assert con.execute("SELECT COUNT(*) FROM challenges").fetchone()[0] == 1
+
+
+def test_unknown_challenge(con):
+    with pytest.raises(PasskeyError):
+        passkeys.take_challenge(con, "nope", "auth")
+    with pytest.raises(PasskeyError):
+        passkeys.take_challenge(con, None, "auth")
