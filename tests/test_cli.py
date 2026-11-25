@@ -1,4 +1,5 @@
 import re
+import sys
 
 import pytest
 
@@ -74,3 +75,24 @@ def test_remove_last_then_link_still_works(con, capsys):
 def test_list_command_still_runs(con, capsys):
     cli.main(["list"])
     capsys.readouterr()
+
+
+def test_link_refuses_prefix_file_without_hex(con, capsys, tmp_path):
+    (tmp_path / "prefix.txt").write_text("zzz\n")
+    with pytest.raises(SystemExit) as e:
+        cli.main(["passkey-link"])
+    assert e.value.code == 1
+    cap = capsys.readouterr()
+    assert "prefix.txt has no usable prefix; set LOOKOUT_PREFIX or fix the file" in cap.err
+    assert "/x-/lookout" not in cap.out
+    assert con.execute("SELECT COUNT(*) FROM enroll_tokens").fetchone()[0] == 0
+
+
+def test_list_runs_without_passkeys_library(con, capsys, monkeypatch):
+    import importlib
+    monkeypatch.setitem(sys.modules, "passkeys", None)
+    importlib.reload(cli)  # a top-level "import passkeys" would fail right here
+    cli.main(["list"])
+    capsys.readouterr()
+    with pytest.raises(ImportError):
+        cli.main(["passkeys"])

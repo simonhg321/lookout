@@ -8,6 +8,7 @@
     python cli.py passkey-link            one-time link to enroll a passkey (recovery over ssh)
     python cli.py passkeys                list enrolled passkeys
     python cli.py passkey-remove N        remove passkey number N
+    python cli.py signout-all             end every signed-in session (the kill switch)
 """
 import argparse
 import os
@@ -15,7 +16,6 @@ import re
 import sys
 
 import db
-import passkeys
 
 PREFIX_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "prefix.txt")
 
@@ -23,7 +23,11 @@ PREFIX_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "prefix.t
 def public_prefix():
     if os.path.exists(PREFIX_FILE):
         with open(PREFIX_FILE) as f:
-            return "/x-" + re.sub(r"[^a-f0-9]", "", f.read().strip()) + "/lookout"
+            h = re.sub(r"[^a-f0-9]", "", f.read().strip())
+        if not h:
+            print("prefix.txt has no usable prefix; set LOOKOUT_PREFIX or fix the file", file=sys.stderr)
+            sys.exit(1)
+        return "/x-" + h + "/lookout"
     return os.environ.get("LOOKOUT_PREFIX", "")
 
 
@@ -40,6 +44,7 @@ def main(argv=None):
     sub.add_parser("passkey-link")
     sub.add_parser("passkeys")
     pr = sub.add_parser("passkey-remove"); pr.add_argument("n", type=int)
+    sub.add_parser("signout-all")
     a = ap.parse_args(argv)
     con = db.connect()
     t = db.now()
@@ -74,10 +79,12 @@ def main(argv=None):
         con.commit()
         print("ok")
     elif a.cmd == "passkey-link":
+        import passkeys
         origin = os.environ.get("LOOKOUT_ORIGIN", "https://instockornot.club")
         print(f"{origin}{public_prefix()}/enroll/{passkeys.new_enroll_token(con)}")
         print("Good for 10 minutes, one use.")
     elif a.cmd == "passkeys":
+        import passkeys
         rows = passkeys.list_passkeys(con)
         if not rows:
             print("No passkeys enrolled. Run: python cli.py passkey-link")
@@ -85,7 +92,12 @@ def main(argv=None):
             print("id  label  created  last used")
             for r in rows:
                 print(f"{r['id']}  {r['label'] or '-'}  {r['created']}  {r['last_used'] or 'never'}")
+    elif a.cmd == "signout-all":
+        import passkeys
+        passkeys.bump_epoch(con)
+        print("All sessions ended.")
     elif a.cmd == "passkey-remove":
+        import passkeys
         if passkeys.remove_passkey(con, a.n):
             print("removed")
         else:

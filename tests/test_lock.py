@@ -84,11 +84,22 @@ def test_every_change_route_refused_without_session(lk, client, con):
 
 
 def test_forged_cookie_refused(lk, client, con, monkeypatch):
+    enroll(client, con)
+    client.post("/signout", headers=ORIGIN)
+    row = con.execute("SELECT id, credential_id FROM passkeys").fetchone()
+    appmod = importlib.import_module("app")
+    payload = {"editor": True, "pk": row["id"], "pkc": appmod._cred_tag(row["credential_id"]),
+               "ep": passkeys.get_epoch(con)}
     other, _ = make_app(monkeypatch, secret="not-the-secret")
-    ser = SecureCookieSessionInterface().get_signing_serializer(other)
-    client.set_cookie("lk_session", ser.dumps({"editor": True, "pk": 1}))
+    bad = SecureCookieSessionInterface().get_signing_serializer(other).dumps(payload)
+    good = SecureCookieSessionInterface().get_signing_serializer(lk).dumps(payload)
+    client.set_cookie("lk_session", bad)
     assert client.post("/new", data={"title": "forged"}, headers=ORIGIN).status_code == 403
     assert counts(con)[0] == 0
+    # Same payload under the right secret works, so the signature alone is what decided above.
+    client.set_cookie("lk_session", good)
+    assert client.post("/new", data={"title": "real"}, headers=ORIGIN).status_code == 302
+    assert counts(con)[0] == 1
 
 
 def test_no_secret_fails_closed(con, monkeypatch):
@@ -288,12 +299,37 @@ def test_cross_site_post_still_refused(client, con):
     assert counts(con)[0] == 0
 
 
+@pytest.fixture
+def prefixed(con, monkeypatch):
+    monkeypatch.setenv("LOOKOUT_PREFIX", "/x-abc/lookout")
+    app, _ = make_app(monkeypatch)
+    app.testing = True
+    return app.test_client()
+
+
+def next_value(c, url, n):
+    """The next value the sign-in page hands to its script (the last argument of lkSignIn)."""
+    html = c.get(url + "?next=" + n).get_data(as_text=True)
+    m = re.search(r'lkSignIn\(.*, ("[^"]*")\)\'', html)
+    assert m, html
+    return json.loads(m.group(1))
+
+
 def test_signin_next_must_be_local(client, con):
     assert b"evil.example" not in client.get("/signin?next=//evil.example/x").data
     assert b"evil.example" not in client.get("/signin?next=https://evil.example/").data
     for bad in ("%09/evil.example", "/%09/evil.example", "%0a/evil.example", "/x%00", "/%7f"):
-        assert b"evil.example" not in client.get("/signin?next=" + bad).data, bad
-    assert b"/feed" in client.get("/signin?next=/feed").data
+        assert next_value(client, "/signin", bad) == "/", bad
+    assert next_value(client, "/signin", "/feed") == "/feed"
+
+
+def test_signin_next_must_stay_inside_lookout(prefixed):
+    home = "/x-abc/lookout/"
+    for ok in ("/x-abc/lookout", "/x-abc/lookout/feed", "/x-abc/lookout/post/a?b=1"):
+        assert next_value(prefixed, "/x-abc/lookout/signin", ok) == ok
+    for bad in ("/other-app/", "/x-abc/lookoutevil", "/", "/x-abc/lookout/a%00", "//evil.example/x",
+                "/x-abc/lookout%5cx"):
+        assert next_value(prefixed, "/x-abc/lookout/signin", bad) == home, bad
 
 
 def test_old_cookie_cannot_replay_assertion(client, con):
@@ -312,3 +348,61 @@ def test_old_cookie_cannot_replay_assertion(client, con):
     assert 400 <= r.status_code < 500
     assert client.post("/new", data={"title": "x"}, headers=ORIGIN).status_code == 403
     assert counts(con)[0] == 0
+
+
+def test_enroll_token_spent_by_signed_in_editor(lk, client, con):
+    make_editor(client, con)
+    token = passkeys.new_enroll_token(con)
+    r = post_json(client, "/enroll/options", {"token": token})
+    assert r.status_code == 200
+    r = post_json(client, "/enroll/verify", {"token": token, "label": "b",
+                                             "credential": SoftAuth().create(r.get_data(as_text=True))})
+    assert r.status_code == 200
+    assert not passkeys.token_ok(con, token)
+    before = len(passkeys.list_passkeys(con))
+    other = lk.test_client()
+    assert post_json(other, "/enroll/options", {"token": token}).status_code == 403
+    assert len(passkeys.list_passkeys(con)) == before
+
+
+def test_signout_ends_old_cookie_everywhere(client, con):
+    auth = make_editor(client, con)
+    old = client.get_cookie("lk_session").value
+    assert client.post("/signout", headers=ORIGIN).status_code == 302
+    client.set_cookie("lk_session", old)
+    assert client.post("/new", data={"title": "x"}, headers=ORIGIN).status_code == 403
+    assert counts(con)[0] == 0
+    assert sign_in(client, auth).status_code == 200
+    assert client.post("/new", data={"title": "x"}, headers=ORIGIN).status_code == 302
+
+
+def test_cookie_without_epoch_refused(lk, client, con):
+    make_editor(client, con)
+    row = con.execute("SELECT id, credential_id FROM passkeys").fetchone()
+    appmod = importlib.import_module("app")
+    payload = {"editor": True, "pk": row["id"], "pkc": appmod._cred_tag(row["credential_id"])}
+    ser = SecureCookieSessionInterface().get_signing_serializer(lk)
+    client.set_cookie("lk_session", ser.dumps(payload))
+    assert client.post("/new", data={"title": "x"}, headers=ORIGIN).status_code == 403
+    payload["ep"] = passkeys.get_epoch(con)
+    client.set_cookie("lk_session", ser.dumps(payload))
+    assert client.post("/new", data={"title": "x"}, headers=ORIGIN).status_code == 302
+
+
+def test_signout_all_ends_live_session(client, con, capsys):
+    import cli
+    make_editor(client, con)
+    assert client.post("/new", data={"title": "a"}, headers=ORIGIN).status_code == 302
+    cli.main(["signout-all"])
+    assert capsys.readouterr().out.strip() == "All sessions ended."
+    assert client.post("/new", data={"title": "b"}, headers=ORIGIN).status_code == 403
+
+
+def test_signin_options_capped_returns_429(client, con, monkeypatch):
+    monkeypatch.setattr(passkeys, "MAX_OPEN_CHALLENGES", 3, raising=False)
+    for _ in range(3):
+        assert post_json(client, "/signin/options", {}).status_code == 200
+    r = post_json(client, "/signin/options", {})
+    assert r.status_code == 429
+    assert "Too many sign-in attempts in progress" in r.get_json()["error"]
+    assert con.execute("SELECT COUNT(*) FROM challenges").fetchone()[0] == 3

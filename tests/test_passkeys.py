@@ -162,3 +162,27 @@ def test_unknown_challenge(con):
         passkeys.take_challenge(con, "nope", "auth")
     with pytest.raises(PasskeyError):
         passkeys.take_challenge(con, None, "auth")
+
+
+def test_user_handle_is_namespaced(con):
+    opts, _ = passkeys.registration_options(con)
+    assert json.loads(opts)["user"]["id"] == bytes_to_base64url(b"lookout:simon")
+
+
+def test_save_challenge_cap(con):
+    for _ in range(passkeys.MAX_OPEN_CHALLENGES):
+        passkeys.save_challenge(con, b"c", "auth")
+    with pytest.raises(PasskeyError, match="Too many sign-in attempts in progress. Try again in a few minutes."):
+        passkeys.save_challenge(con, b"c", "auth")
+    assert con.execute("SELECT COUNT(*) FROM challenges").fetchone()[0] == passkeys.MAX_OPEN_CHALLENGES
+    # expired rows are pruned first, so they never count against the cap
+    con.execute("UPDATE challenges SET expires='2000-01-01T00:00:00Z'")
+    con.commit()
+    passkeys.save_challenge(con, b"c", "auth")
+
+
+def test_epoch(con):
+    assert passkeys.get_epoch(con) == 0
+    assert passkeys.bump_epoch(con) == 1
+    assert passkeys.bump_epoch(con) == 2
+    assert passkeys.get_epoch(con) == 2

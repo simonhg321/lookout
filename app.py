@@ -57,6 +57,9 @@ def is_editor():
             row = con.execute("SELECT credential_id FROM passkeys WHERE id=?", (pk,)).fetchone()
             # Row ids can be reused after a delete, so the session also remembers which passkey it was.
             ok = row is not None and session.get("pkc") == _cred_tag(row["credential_id"])
+            # Sign out raises the epoch, which ends every session made before it.
+            ep = session.get("ep")
+            ok = ok and isinstance(ep, int) and not isinstance(ep, bool) and ep == passkeys.get_epoch(con)
         g.editor_ok = ok
     return g.editor_ok
 
@@ -71,6 +74,7 @@ def _start_session(pk_id):
     session["editor"] = True
     session["pk"] = pk_id
     session["pkc"] = _cred_tag(row["credential_id"])
+    session["ep"] = passkeys.get_epoch(g.con)
     session.permanent = True
 
 
@@ -80,7 +84,7 @@ def jerr(msg, status):
 
 @bp.app_context_processor
 def _inject():
-    return {"editor": is_editor()}
+    return {"editor": is_editor(), "lk_prefix": PREFIX}
 
 
 @bp.before_request
@@ -317,9 +321,10 @@ def collect_now():
 # ---------- passkey sign-in ----------
 
 def safe_next(n):
-    """Only same-site paths, so a sign-in link cannot send the editor somewhere else."""
+    """Only paths inside Lookout (under PREFIX), so a sign-in link cannot send the editor somewhere else."""
     if (n and n.startswith("/") and not n.startswith("//") and "\\" not in n
-            and not any(ord(c) < 0x20 or c == "\x7f" for c in n)):
+            and not any(ord(c) < 0x20 or c == "\x7f" for c in n)
+            and (not PREFIX or n == PREFIX or n.startswith(PREFIX + "/"))):
         return n
     return url_for("lk.index")
 
@@ -352,7 +357,10 @@ def signin():
 @bp.post("/signin/options")
 def signin_options():
     opts, chal = passkeys.authentication_options()
-    _keep_challenge("auth", chal)
+    try:
+        _keep_challenge("auth", chal)
+    except passkeys.PasskeyError as e:
+        return jerr(str(e), 429)
     return Response(opts, mimetype="application/json")
 
 
@@ -390,7 +398,10 @@ def enroll_options():
     if not _enroll_allowed(_json_body().get("token")):
         return jerr("This enroll link has expired or was already used.", 403)
     opts, chal = passkeys.registration_options(g.con)
-    _keep_challenge("reg", chal)
+    try:
+        _keep_challenge("reg", chal)
+    except passkeys.PasskeyError as e:
+        return jerr(str(e), 429)
     return Response(opts, mimetype="application/json")
 
 
@@ -405,7 +416,7 @@ def enroll_verify():
         return jerr("That enrolment did not start properly. Try again.", 400)
     try:
         pk_id = passkeys.finish_registration(g.con, cred, chal, label if isinstance(label, str) else "",
-                                             None if is_editor() else token)
+                                             token if isinstance(token, str) else None)
     except passkeys.PasskeyError as e:
         return jerr(str(e), 400)
     _start_session(pk_id)
@@ -427,6 +438,7 @@ def passkey_remove(pk_id):
 
 @bp.post("/signout")
 def signout():
+    passkeys.bump_epoch(g.con)  # one editor, so signing out ends every session, not just this cookie
     session.clear()
     return redirect(url_for("lk.index"))
 

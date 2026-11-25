@@ -13,7 +13,12 @@ function lkPost(url, body) {
     headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
   }).then(function (r) {
     return r.json().catch(function () { return null; }).then(function (d) {
-      if (!r.ok) { throw new Error((d && d.error) || ('The server answered ' + r.status + '.')); }
+      if (!r.ok) {
+        if (r.status === 401) {
+          throw new Error('The server asked for the old password. If your browser showed a password box, fill it in, then press the button again.');
+        }
+        throw new Error((d && d.error) || ('The server answered ' + r.status + '.'));
+      }
       return d;
     });
   });
@@ -22,7 +27,9 @@ function lkPost(url, body) {
 var LK_OLD = 'This browser is too old for passkeys. Update it and try again.';
 
 function lkGo(path) {
-  if (path && path.charAt(0) === '/' && path.charAt(1) !== '/' && !/[\\\u0000-\u001f\u007f]/.test(path)) {
+  var pre = (typeof LK_PREFIX === 'string') ? LK_PREFIX : '';
+  var inside = !pre || path === pre || (path && path.indexOf(pre + '/') === 0);
+  if (path && path.charAt(0) === '/' && path.charAt(1) !== '/' && !/[\\\u0000-\u001f\u007f]/.test(path) && inside) {
     window.location.href = path;
   }
 }

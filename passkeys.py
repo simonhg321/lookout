@@ -19,6 +19,8 @@ RP_ID = os.environ.get("LOOKOUT_RP_ID", "instockornot.club")
 RP_NAME = "Lookout"
 ORIGIN = os.environ.get("LOOKOUT_ORIGIN", "https://instockornot.club")
 USER = "simon"
+USER_ID = b"lookout:simon"  # shared RP ID: keep our handle distinct from other apps on the domain
+MAX_OPEN_CHALLENGES = 200
 TOKEN_TTL = 600
 CHALLENGE_TTL = 300
 
@@ -53,7 +55,7 @@ def registration_options(con):
     exclude = [PublicKeyCredentialDescriptor(id=bytes(r["credential_id"]))
                for r in con.execute("SELECT credential_id FROM passkeys")]
     opts = generate_registration_options(
-        rp_id=RP_ID, rp_name=RP_NAME, user_name=USER, user_id=USER.encode(),
+        rp_id=RP_ID, rp_name=RP_NAME, user_name=USER, user_id=USER_ID,
         authenticator_selection=AuthenticatorSelectionCriteria(
             resident_key=ResidentKeyRequirement.REQUIRED,
             user_verification=UserVerificationRequirement.REQUIRED),
@@ -121,6 +123,9 @@ def save_challenge(con, challenge, purpose):
     cid = secrets.token_urlsafe(16)
     expires = (dt.datetime.now(dt.timezone.utc) + dt.timedelta(seconds=CHALLENGE_TTL)).strftime("%Y-%m-%dT%H:%M:%SZ")
     con.execute("DELETE FROM challenges WHERE expires<=?", (db.now(),))
+    if con.execute("SELECT COUNT(*) FROM challenges").fetchone()[0] >= MAX_OPEN_CHALLENGES:
+        con.commit()
+        raise PasskeyError("Too many sign-in attempts in progress. Try again in a few minutes.")
     con.execute("INSERT INTO challenges(id, challenge, purpose, expires) VALUES(?,?,?,?)",
                 (cid, challenge, purpose, expires))
     con.commit()
@@ -152,3 +157,20 @@ def remove_passkey(con, pk_id):
     n = con.execute("DELETE FROM passkeys WHERE id=?", (pk_id,)).rowcount
     con.commit()
     return n == 1
+
+
+def get_epoch(con):
+    """The session epoch. Sessions made under an older epoch are dead. Missing means 0."""
+    row = con.execute("SELECT v FROM kv WHERE k='session_epoch'").fetchone()
+    try:
+        return int(row["v"]) if row else 0
+    except ValueError:
+        return 0
+
+
+def bump_epoch(con):
+    """End every outstanding session. Returns the new epoch."""
+    con.execute("INSERT INTO kv(k, v) VALUES('session_epoch', ?) ON CONFLICT(k) DO UPDATE SET v=?",
+                (str(get_epoch(con) + 1),) * 2)
+    con.commit()
+    return get_epoch(con)

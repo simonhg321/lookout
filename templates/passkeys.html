@@ -23,5 +23,6 @@
 <input id="label" maxlength="80" placeholder="For example: iPhone">
 <div class="row"><button onclick='lkEnroll({{ url_for("lk.enroll_options")|tojson }}, {{ url_for("lk.enroll_verify")|tojson }}, null, document.getElementById("label").value)'>Save a passkey</button></div>
 <p id="lk-status" class="msg" hidden role="status"></p>
-<script src="{{ url_for('lk.static', filename='passkey.js') }}?v=1"></script>
+<script>var LK_PREFIX = {{ lk_prefix|tojson }};</script>
+<script src="{{ url_for('lk.static', filename='passkey.js') }}?v=2"></script>
 {% endblock %}
