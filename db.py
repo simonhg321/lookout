@@ -50,6 +50,11 @@ CREATE TABLE IF NOT EXISTS items (
 );
 CREATE INDEX IF NOT EXISTS items_published ON items(published DESC);
 CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS passkeys (
+  id INTEGER PRIMARY KEY, credential_id BLOB UNIQUE NOT NULL, public_key BLOB NOT NULL,
+  sign_count INTEGER NOT NULL DEFAULT 0, label TEXT NOT NULL DEFAULT '', created TEXT NOT NULL, last_used TEXT);
+CREATE TABLE IF NOT EXISTS enroll_tokens (
+  token_hash TEXT PRIMARY KEY, expires TEXT NOT NULL, used INTEGER NOT NULL DEFAULT 0);
 """
 
 # Columns added after the first release. Each is added once, if missing.

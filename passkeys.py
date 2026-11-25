@@ -1,0 +1,122 @@
+"""Passkey (WebAuthn) storage, one-time enroll tokens and ceremonies for Lookout. One user: simon."""
+import datetime as dt
+import hashlib
+import hmac
+import os
+import secrets
+
+from webauthn import (generate_authentication_options, generate_registration_options, options_to_json,
+                      verify_authentication_response, verify_registration_response)
+from webauthn.helpers import base64url_to_bytes
+from webauthn.helpers.exceptions import WebAuthnException
+from webauthn.helpers.structs import (AuthenticatorSelectionCriteria, PublicKeyCredentialDescriptor,
+                                      ResidentKeyRequirement, UserVerificationRequirement)
+
+import db
+
+RP_ID = os.environ.get("LOOKOUT_RP_ID", "instockornot.club")
+RP_NAME = "Lookout"
+ORIGIN = os.environ.get("LOOKOUT_ORIGIN", "https://instockornot.club")
+USER = "simon"
+TOKEN_TTL = 600
+
+
+class PasskeyError(Exception):
+    """Any enroll or sign-in failure. The message is safe to show."""
+
+
+def _hash(token):
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def new_enroll_token(con):
+    token = secrets.token_urlsafe(32)
+    expires = (dt.datetime.now(dt.timezone.utc) + dt.timedelta(seconds=TOKEN_TTL)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    con.execute("INSERT INTO enroll_tokens(token_hash, expires) VALUES(?,?)", (_hash(token), expires))
+    con.commit()
+    return token
+
+
+def token_ok(con, token):
+    if not token:
+        return False
+    h = _hash(token)
+    row = con.execute("SELECT token_hash, expires, used FROM enroll_tokens WHERE token_hash=?", (h,)).fetchone()
+    if row is None or not hmac.compare_digest(row["token_hash"], h):
+        return False
+    return not row["used"] and row["expires"] > db.now()
+
+
+def registration_options(con):
+    exclude = [PublicKeyCredentialDescriptor(id=bytes(r["credential_id"]))
+               for r in con.execute("SELECT credential_id FROM passkeys")]
+    opts = generate_registration_options(
+        rp_id=RP_ID, rp_name=RP_NAME, user_name=USER, user_id=USER.encode(),
+        authenticator_selection=AuthenticatorSelectionCriteria(
+            resident_key=ResidentKeyRequirement.REQUIRED,
+            user_verification=UserVerificationRequirement.REQUIRED),
+        exclude_credentials=exclude)
+    return options_to_json(opts), opts.challenge
+
+
+def finish_registration(con, credential, challenge, label, token):
+    if token is not None and not token_ok(con, token):
+        raise PasskeyError("This enroll link is invalid, expired or already used.")
+    try:
+        v = verify_registration_response(
+            credential=credential, expected_challenge=challenge, expected_rp_id=RP_ID,
+            expected_origin=ORIGIN, require_user_verification=True)
+    except (WebAuthnException, KeyError, TypeError, ValueError) as e:
+        raise PasskeyError(f"Passkey registration failed: {e}") from e
+    try:
+        if token is not None:
+            used = con.execute("UPDATE enroll_tokens SET used=1 WHERE token_hash=? AND used=0 AND expires>?",
+                               (_hash(token), db.now())).rowcount
+            if used != 1:
+                raise PasskeyError("This enroll link is invalid, expired or already used.")
+        cur = con.execute(
+            "INSERT INTO passkeys(credential_id, public_key, sign_count, label, created) VALUES(?,?,?,?,?)",
+            (v.credential_id, v.credential_public_key, v.sign_count, (label or "").strip()[:80], db.now()))
+        con.commit()
+    except Exception as e:
+        con.rollback()
+        if isinstance(e, PasskeyError):
+            raise
+        raise PasskeyError(f"Could not save the passkey: {e}") from e
+    return cur.lastrowid
+
+
+def authentication_options():
+    opts = generate_authentication_options(rp_id=RP_ID, user_verification=UserVerificationRequirement.REQUIRED)
+    return options_to_json(opts), opts.challenge
+
+
+def finish_authentication(con, credential, challenge):
+    try:
+        cred_id = base64url_to_bytes(credential["rawId"])
+    except (KeyError, TypeError, ValueError) as e:
+        raise PasskeyError("Sign-in response was malformed.") from e
+    row = con.execute("SELECT id, public_key, sign_count FROM passkeys WHERE credential_id=?",
+                      (cred_id,)).fetchone()
+    if row is None:
+        raise PasskeyError("This passkey is not enrolled.")
+    try:
+        v = verify_authentication_response(
+            credential=credential, expected_challenge=challenge, expected_rp_id=RP_ID,
+            expected_origin=ORIGIN, credential_public_key=bytes(row["public_key"]),
+            credential_current_sign_count=row["sign_count"], require_user_verification=True)
+    except (WebAuthnException, KeyError, TypeError, ValueError) as e:
+        raise PasskeyError(f"Passkey sign-in failed: {e}") from e
+    con.execute("UPDATE passkeys SET sign_count=?, last_used=? WHERE id=?", (v.new_sign_count, db.now(), row["id"]))
+    con.commit()
+    return row["id"]
+
+
+def list_passkeys(con):
+    return con.execute("SELECT id, label, created, last_used FROM passkeys ORDER BY id").fetchall()
+
+
+def remove_passkey(con, pk_id):
+    n = con.execute("DELETE FROM passkeys WHERE id=?", (pk_id,)).rowcount
+    con.commit()
+    return n == 1

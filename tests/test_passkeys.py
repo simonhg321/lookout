@@ -1,0 +1,121 @@
+import json
+
+import pytest
+from webauthn.helpers import bytes_to_base64url
+
+import db
+import passkeys
+from passkeys import PasskeyError
+from softauth import SoftAuth
+
+
+def enroll(con, auth, label="laptop"):
+    token = passkeys.new_enroll_token(con)
+    opts, chal = passkeys.registration_options(con)
+    return passkeys.finish_registration(con, auth.create(opts), chal, label, token), token
+
+
+def test_enroll_then_sign_in(con):
+    auth = SoftAuth()
+    pk_id, _ = enroll(con, auth)
+    assert isinstance(pk_id, int)
+    opts, chal = passkeys.authentication_options()
+    assert passkeys.finish_authentication(con, auth.get(opts), chal) == pk_id
+    row = con.execute("SELECT sign_count, last_used FROM passkeys WHERE id=?", (pk_id,)).fetchone()
+    assert row["last_used"] and row["sign_count"] == 1
+
+
+def test_token_single_use(con):
+    token = passkeys.new_enroll_token(con)
+    assert passkeys.token_ok(con, token)
+    opts, chal = passkeys.registration_options(con)
+    passkeys.finish_registration(con, SoftAuth().create(opts), chal, "a", token)
+    assert not passkeys.token_ok(con, token)
+    opts, chal = passkeys.registration_options(con)
+    with pytest.raises(PasskeyError):
+        passkeys.finish_registration(con, SoftAuth().create(opts), chal, "b", token)
+    assert len(passkeys.list_passkeys(con)) == 1
+
+
+def test_token_expires(con):
+    token = passkeys.new_enroll_token(con)
+    con.execute("UPDATE enroll_tokens SET expires='2000-01-01T00:00:00Z'")
+    con.commit()
+    assert not passkeys.token_ok(con, token)
+    opts, chal = passkeys.registration_options(con)
+    with pytest.raises(PasskeyError):
+        passkeys.finish_registration(con, SoftAuth().create(opts), chal, "a", token)
+    assert passkeys.list_passkeys(con) == []
+
+
+def test_token_unknown(con):
+    assert not passkeys.token_ok(con, "nope")
+
+
+def test_wrong_challenge_rejected(con):
+    auth = SoftAuth()
+    enroll(con, auth)
+    opts, _ = passkeys.authentication_options()
+    _, other = passkeys.authentication_options()
+    with pytest.raises(PasskeyError):
+        passkeys.finish_authentication(con, auth.get(opts), other)
+
+
+def test_wrong_origin_rejected(con):
+    enroll(con, SoftAuth())
+    evil = SoftAuth(origin="https://evil.example")
+    opts, chal = passkeys.authentication_options()
+    with pytest.raises(PasskeyError):
+        passkeys.finish_authentication(con, evil.get(opts), chal)
+
+
+def test_unenrolled_credential_rejected(con):
+    enroll(con, SoftAuth())
+    stranger = SoftAuth()
+    opts, chal = passkeys.authentication_options()
+    with pytest.raises(PasskeyError):
+        passkeys.finish_authentication(con, stranger.get(opts), chal)
+
+
+def test_removed_passkey_cannot_sign_in(con):
+    auth = SoftAuth()
+    pk_id, _ = enroll(con, auth)
+    assert passkeys.remove_passkey(con, pk_id) is True
+    assert passkeys.remove_passkey(con, pk_id) is False
+    opts, chal = passkeys.authentication_options()
+    with pytest.raises(PasskeyError):
+        passkeys.finish_authentication(con, auth.get(opts), chal)
+
+
+def test_user_verification_required(con):
+    auth = SoftAuth()
+    enroll(con, auth)
+    auth.uv = False
+    opts, chal = passkeys.authentication_options()
+    with pytest.raises(PasskeyError):
+        passkeys.finish_authentication(con, auth.get(opts), chal)
+
+
+def test_registration_requires_user_verification(con):
+    auth = SoftAuth()
+    auth.uv = False
+    token = passkeys.new_enroll_token(con)
+    opts, chal = passkeys.registration_options(con)
+    with pytest.raises(PasskeyError):
+        passkeys.finish_registration(con, auth.create(opts), chal, "a", token)
+    assert passkeys.token_ok(con, token)  # failed ceremony does not burn the token
+
+
+def test_exclude_enrolled(con):
+    auth = SoftAuth()
+    enroll(con, auth)
+    opts, _ = passkeys.registration_options(con)
+    ex = json.loads(opts)["excludeCredentials"]
+    assert [e["id"] for e in ex] == [bytes_to_base64url(auth.cred_id)]
+
+
+def test_options_demand_uv_and_resident_key(con):
+    o = json.loads(passkeys.registration_options(con)[0])
+    assert o["authenticatorSelection"]["userVerification"] == "required"
+    assert o["authenticatorSelection"]["residentKey"] == "required"
+    assert json.loads(passkeys.authentication_options()[0])["userVerification"] == "required"
