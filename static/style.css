@@ -22,6 +22,8 @@ nav a.btn { margin-left: auto; color: #fff; border-bottom: 2px solid var(--ink);
 nav a.small { font-size: 16px; color: var(--muted); }
 nav form.signin { margin: 0; }
 nav a.signin { margin-left: auto; }
+footer { padding: 18px clamp(18px, 5vw, 56px) 26px; border-top: 2px solid var(--ink); }
+footer nav a { font-size: 16px; color: var(--muted); }
 button.link { background: none; border: 0; box-shadow: none; padding: 2px 0; font-size: 16px; font-weight: 400; color: var(--muted);
               text-decoration: underline; text-underline-offset: 3px; border-radius: 0; }
 button.link:hover { background: none; color: var(--blue); }

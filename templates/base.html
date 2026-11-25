@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title>{% block title %}Lookout{% endblock %}</title>
-<link rel="stylesheet" href="{{ url_for('lk.static', filename='style.css') }}?v=7">
+<link rel="stylesheet" href="{{ url_for('lk.static', filename='style.css') }}?v=8">
 </head>
 <body>
 <header>
@@ -25,5 +25,10 @@
   </nav>
 </header>
 <main>{% block main %}{% endblock %}</main>
+<footer>
+  <nav>
+    <a href="https://github.com/simonhg321/lookout" rel="noopener">GitHub</a>
+  </nav>
+</footer>
 </body>
 </html>
