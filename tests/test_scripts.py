@@ -185,6 +185,22 @@ def test_check_lock_responses(app, code, body, want):
         assert "lock ok" in r.stdout
     else:
         assert "NOT changing Apache" in r.stderr
+        assert f'did not answer 403 "Sign in first." (got HTTP {code}: {body}).' in r.stderr
+        assert "(got 403)" not in r.stderr
+
+
+def test_check_lock_message_shows_short_one_line_body(app):
+    srv = serve(lambda h: reply(h, 403, "line one\nline two " + "x" * 200))
+    try:
+        r = check_lock(app, srv.server_port)
+    finally:
+        srv.shutdown()
+    assert r.returncode == 3
+    err = r.stderr.strip()
+    assert len(err.splitlines()) == 1
+    assert "(got HTTP 403: line one line two " in err
+    assert "x" * 62 in err and "x" * 63 not in err
+    assert err.endswith("NOT changing Apache. The site stays as it is.")
 
 
 def test_check_lock_nothing_listening(app):

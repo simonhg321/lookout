@@ -62,7 +62,9 @@ require_app_lock() {
   code=${out##*$'\n'}
   body=${out%$'\n'*}
   if [ "$code" != 403 ] || [[ "$body" != *"Sign in first."* ]]; then
-    echo "Lookout's own lock did not answer 403 (got $code). NOT changing Apache. The site stays as it is." >&2
+    local snip
+    snip=$(printf '%s' "$body" | head -c 80 | tr '\r\n' '  ')
+    echo "Lookout's own lock did not answer 403 \"Sign in first.\" (got HTTP $code: $snip). NOT changing Apache. The site stays as it is." >&2
     exit 3
   fi
 }
@@ -75,6 +77,14 @@ mode_of() {
   if [ -n "$m" ]; then echo "$m"
   elif grep -q 'Require valid-user' "$f" && ! grep -q 'LimitExcept' "$f"; then echo closed
   else echo unknown; fi
+}
+
+# Reload Apache. If it fails the new file is on disk but not in effect, so say so plainly.
+reload_apache() {
+  systemctl reload apache2 || {
+    echo "Apache did not reload. The new file is written but NOT in effect. Run: sudo systemctl status apache2" >&2
+    exit 4
+  }
 }
 
 apache_ok() { apachectl configtest 2>&1 | tee /dev/stderr | grep -q "Syntax OK"; }
@@ -124,12 +134,17 @@ if [ "$MODE" = --undo ]; then
   cp -p "$LOC" "$LOC.undone"
   cp -p "$LOC.prev" "$LOC"
   if apache_ok; then
-    systemctl reload apache2
+    reload_apache
   else
     echo "Apache config test FAILED. Putting the file back as it was." >&2
     cp -p "$LOC.undone" "$LOC"; exit 2
   fi
   echo "DONE. Mode is now: $(mode_now)"
+  exit 0
+fi
+
+if [ "$(mode_of "$LOC")" = "$MODE" ]; then
+  echo "Already in $MODE mode. Nothing changed."
   exit 0
 fi
 
@@ -141,17 +156,25 @@ cp -p "$LOC" "$LOC.prev"
 printf '%s\n' "$NEW" > "$LOC"
 
 if apache_ok; then
-  systemctl reload apache2
+  reload_apache
 else
   echo "Apache config test FAILED. Putting the previous file back." >&2
   cp -p "$LOC.prev" "$LOC"; exit 2
 fi
 sleep 1
-echo "read:                    HTTP $(curl -s -o /dev/null -w '%{http_code}' "https://instockornot.club$PREFIX/")"
-echo "change without sign-in:  HTTP $(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Origin: https://instockornot.club' -d 'name=&url=' "https://instockornot.club$PREFIX/sources")"
+SITE="https://instockornot.club"
+READ=$(curl -s -m 10 -o /dev/null -w '%{http_code}' "$SITE$PREFIX/" || true)
+CHG_OUT=$(curl -s -m 10 -w '\n%{http_code}' -X POST -H "Origin: $SITE" -d 'name=&url=' "$SITE$PREFIX/sources" || true)
+CHG=${CHG_OUT##*$'\n'}
+CHG_BODY=${CHG_OUT%$'\n'*}
+echo "read:                    HTTP $READ"
+echo "change without sign-in:  HTTP $CHG"
 if [ "$MODE" = passkey ]; then
-  echo "expect 200 and 403 (403 is Lookout refusing)"
+  echo "expect 200 and 403 with the text \"Sign in first.\" (403 is Lookout refusing)"
+  if [ "$READ" = 200 ] && [ "$CHG" = 403 ] && [[ "$CHG_BODY" == *"Sign in first."* ]]; then ok=1; else ok=0; fi
 else
   echo "expect 401 and 401 (Apache asking for the password)"
+  if [ "$READ" = 401 ] && [ "$CHG" = 401 ]; then ok=1; else ok=0; fi
 fi
+if [ "$ok" = 1 ]; then echo "CHECKS OK"; else echo "CHECKS DID NOT MATCH. Look at the two lines above."; fi
 echo "DONE. Mode is now: $MODE"
