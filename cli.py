@@ -5,14 +5,29 @@
     python cli.py note --slug s [--author dsc] < note.txt
     python cli.py source NAME URL
     python cli.py list
+    python cli.py passkey-link            one-time link to enroll a passkey (recovery over ssh)
+    python cli.py passkeys                list enrolled passkeys
+    python cli.py passkey-remove N        remove passkey number N
 """
 import argparse
+import os
+import re
 import sys
 
 import db
+import passkeys
+
+PREFIX_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "prefix.txt")
 
 
-def main():
+def public_prefix():
+    if os.path.exists(PREFIX_FILE):
+        with open(PREFIX_FILE) as f:
+            return "/x-" + re.sub(r"[^a-f0-9]", "", f.read().strip()) + "/lookout"
+    return os.environ.get("LOOKOUT_PREFIX", "")
+
+
+def main(argv=None):
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("post")
@@ -22,7 +37,10 @@ def main():
     n.add_argument("--slug", required=True); n.add_argument("--author", default="dsc")
     s = sub.add_parser("source"); s.add_argument("name"); s.add_argument("url")
     sub.add_parser("list")
-    a = ap.parse_args()
+    sub.add_parser("passkey-link")
+    sub.add_parser("passkeys")
+    pr = sub.add_parser("passkey-remove"); pr.add_argument("n", type=int)
+    a = ap.parse_args(argv)
     con = db.connect()
     t = db.now()
 
@@ -55,6 +73,24 @@ def main():
         con.execute("INSERT OR IGNORE INTO sources (name,url) VALUES (?,?)", (a.name, a.url))
         con.commit()
         print("ok")
+    elif a.cmd == "passkey-link":
+        origin = os.environ.get("LOOKOUT_ORIGIN", "https://instockornot.club")
+        print(f"{origin}{public_prefix()}/enroll/{passkeys.new_enroll_token(con)}")
+        print("Good for 10 minutes, one use.")
+    elif a.cmd == "passkeys":
+        rows = passkeys.list_passkeys(con)
+        if not rows:
+            print("No passkeys enrolled. Run: python cli.py passkey-link")
+        else:
+            print("id  label  created  last used")
+            for r in rows:
+                print(f"{r['id']}  {r['label'] or '-'}  {r['created']}  {r['last_used'] or 'never'}")
+    elif a.cmd == "passkey-remove":
+        if passkeys.remove_passkey(con, a.n):
+            print("removed")
+        else:
+            print(f"no passkey {a.n}", file=sys.stderr)
+            sys.exit(1)
     elif a.cmd == "list":
         for r in con.execute("SELECT slug,status,author,updated,title FROM posts ORDER BY updated DESC"):
             print(f"{r['updated']}  {r['status']:<6} {r['author']:<8} {r['slug']:<40} {r['title']}")

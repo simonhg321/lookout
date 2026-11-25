@@ -1,0 +1,76 @@
+import re
+
+import pytest
+
+import cli
+import db
+import passkeys
+
+
+@pytest.fixture(autouse=True)
+def env(monkeypatch, tmp_path):
+    monkeypatch.setattr(cli, "PREFIX_FILE", str(tmp_path / "prefix.txt"))
+    monkeypatch.delenv("LOOKOUT_PREFIX", raising=False)
+    monkeypatch.setenv("LOOKOUT_ORIGIN", "https://instockornot.club")
+
+
+def add_passkey(con, n, label="phone"):
+    con.execute("INSERT INTO passkeys(credential_id, public_key, sign_count, label, created) VALUES(?,?,?,?,?)",
+                (b"cred%d" % n, b"key", 0, label, db.now()))
+    con.commit()
+
+
+def link_token(out):
+    lines = out.strip().splitlines()
+    assert len(lines) == 2 and lines[1] == "Good for 10 minutes, one use."
+    m = re.fullmatch(r"https://instockornot\.club(.*)/enroll/([\w-]+)", lines[0])
+    assert m, lines[0]
+    return m.group(1), m.group(2)
+
+
+def test_link_token_is_valid(con, capsys):
+    cli.main(["passkey-link"])
+    prefix, token = link_token(capsys.readouterr().out)
+    assert prefix == ""
+    assert passkeys.token_ok(con, token)
+
+
+def test_link_prefix_from_file_and_env(con, capsys, tmp_path, monkeypatch):
+    monkeypatch.setenv("LOOKOUT_PREFIX", "/env")
+    cli.main(["passkey-link"])
+    assert link_token(capsys.readouterr().out)[0] == "/env"
+    (tmp_path / "prefix.txt").write_text(" ab12\n")
+    cli.main(["passkey-link"])
+    assert link_token(capsys.readouterr().out)[0] == "/x-ab12/lookout"
+
+
+def test_list_and_remove(con, capsys):
+    cli.main(["passkeys"])
+    assert capsys.readouterr().out.strip() == "No passkeys enrolled. Run: python cli.py passkey-link"
+    add_passkey(con, 1, "phone")
+    add_passkey(con, 2, "laptop")
+    cli.main(["passkeys"])
+    lines = capsys.readouterr().out.strip().splitlines()
+    assert lines[0] == "id  label  created  last used"
+    assert len(lines) == 3 and "phone" in lines[1] and "laptop" in lines[2]
+    cli.main(["passkey-remove", "1"])
+    assert capsys.readouterr().out.strip() == "removed"
+    assert [r["label"] for r in passkeys.list_passkeys(con)] == ["laptop"]
+    with pytest.raises(SystemExit) as e:
+        cli.main(["passkey-remove", "1"])
+    assert e.value.code == 1
+    assert "no passkey 1" in capsys.readouterr().err
+
+
+def test_remove_last_then_link_still_works(con, capsys):
+    add_passkey(con, 1)
+    cli.main(["passkey-remove", "1"])
+    capsys.readouterr()
+    assert passkeys.list_passkeys(con) == []
+    cli.main(["passkey-link"])
+    assert passkeys.token_ok(con, link_token(capsys.readouterr().out)[1])
+
+
+def test_list_command_still_runs(con, capsys):
+    cli.main(["list"])
+    capsys.readouterr()
