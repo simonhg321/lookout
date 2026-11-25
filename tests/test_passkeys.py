@@ -119,3 +119,14 @@ def test_options_demand_uv_and_resident_key(con):
     assert o["authenticatorSelection"]["userVerification"] == "required"
     assert o["authenticatorSelection"]["residentKey"] == "required"
     assert json.loads(passkeys.authentication_options()[0])["userVerification"] == "required"
+
+
+def test_enrolling_same_authenticator_twice_is_a_plain_error(con):
+    auth = SoftAuth()
+    enroll(con, auth)
+    token = passkeys.new_enroll_token(con)
+    opts, chal = passkeys.registration_options(con)
+    with pytest.raises(PasskeyError, match="This passkey is already enrolled."):
+        passkeys.finish_registration(con, auth.create(opts), chal, "again", token)
+    assert len(passkeys.list_passkeys(con)) == 1
+    assert passkeys.token_ok(con, token)  # the failed save rolled the token back

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title>{% block title %}Lookout{% endblock %}</title>
-<link rel="stylesheet" href="{{ url_for('lk.static', filename='style.css') }}?v=6">
+<link rel="stylesheet" href="{{ url_for('lk.static', filename='style.css') }}?v=7">
 </head>
 <body>
 <header>
@@ -17,9 +17,10 @@
     <a href="{{ url_for('lk.post', slug='faq') }}">FAQ</a>
     {% if editor %}
     <a class="btn" href="{{ url_for('lk.new') }}">New write-up</a>
-    <a class="small" href="{{ url_for('lk.reader_view') }}" title="Put the editor buttons away and see the site as a reader does">Reader view</a>
+    <a class="small" href="{{ url_for('lk.passkeys_page') }}">Passkeys</a>
+    <form class="signin" method="post" action="{{ url_for('lk.signout') }}"><button class="link">Sign out</button></form>
     {% else %}
-    <form class="signin" method="post" action="{{ url_for('lk.signin') }}"><button class="link" title="For the people who write and edit Lookout. Asks for the password.">Editor sign-in</button></form>
+    <a class="small signin" href="{{ url_for('lk.signin') }}" title="For the person who writes and edits Lookout. Uses a passkey.">Editor sign-in</a>
     {% endif %}
   </nav>
 </header>

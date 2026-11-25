@@ -20,7 +20,8 @@ nav a { font-size: 18px; color: var(--ink); text-decoration: none; padding: 2px 
 nav a:hover { border-bottom-color: var(--blue); color: var(--blue); }
 nav a.btn { margin-left: auto; color: #fff; border-bottom: 2px solid var(--ink); padding: 8px 18px; }
 nav a.small { font-size: 16px; color: var(--muted); }
-nav form.signin { margin: 0 0 0 auto; }
+nav form.signin { margin: 0; }
+nav a.signin { margin-left: auto; }
 button.link { background: none; border: 0; box-shadow: none; padding: 2px 0; font-size: 16px; font-weight: 400; color: var(--muted);
               text-decoration: underline; text-underline-offset: 3px; border-radius: 0; }
 button.link:hover { background: none; color: var(--blue); }
@@ -108,5 +109,5 @@ tr.off td { opacity: .5; }
 .note { padding: 14px 18px; margin: 14px 0; background: #fffdf7; border: 2px solid var(--line); border-radius: 16px 16px 16px 4px; }
 .note p { margin: 6px 0; }
 
-@media (max-width: 600px) { body { font-size: 19px; } nav a.btn, nav form.signin { margin-left: 0; } .body { font-size: 20px; } }
+@media (max-width: 600px) { body { font-size: 19px; } nav a.btn, nav a.signin { margin-left: 0; } .body { font-size: 20px; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

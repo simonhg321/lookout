@@ -1,9 +1,9 @@
 """Lookout: a small private portal for threat write-ups and a feed of collected headlines.
 
-Runs on localhost behind Apache (random path + password). Everything here is meant to be changed.
+Runs on localhost behind Apache (random path). Readers see everything; only a signed-in editor (passkey) can change anything.
 """
-import base64
 import datetime as dt
+import hashlib
 import os
 import subprocess
 import sys
@@ -12,15 +12,21 @@ from zoneinfo import ZoneInfo
 
 import bleach
 import markdown
-from flask import Blueprint, Flask, Response, abort, g, redirect, render_template, request, url_for
+from flask import (Blueprint, Flask, Response, abort, current_app, g, jsonify, redirect, render_template, request,
+                   session, url_for)
 from markupsafe import Markup
+from webauthn.helpers import base64url_to_bytes, bytes_to_base64url
 
 import db
+import passkeys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PREFIX = os.environ.get("LOOKOUT_PREFIX", "").rstrip("/")
 TZ = ZoneInfo("America/Los_Angeles")
-EDITOR_COOKIE = "lk_editor"
+ENV_FILE = os.path.join(HERE, ".env")
+
+# The only change routes that work without a sign-in. Every other POST needs an editor session.
+OPEN_POSTS = {"lk.signin_options", "lk.signin_verify", "lk.enroll_options", "lk.enroll_verify"}
 
 bp = Blueprint("lk", __name__, url_prefix=PREFIX or None,
                static_folder="static", static_url_path="/static", template_folder="templates")
@@ -37,20 +43,40 @@ def render_md(text):
 
 
 def who():
-    """Username from the Basic auth header Apache forwards. Falls back to 'simon'."""
-    h = request.headers.get("Authorization", "")
-    if h.lower().startswith("basic "):
-        try:
-            return base64.b64decode(h[6:]).decode("utf-8", "replace").split(":", 1)[0][:40] or "simon"
-        except Exception:
-            pass
+    """Every change is made by the one editor."""
     return "simon"
 
 
 def is_editor():
-    """True once this browser has signed in (see /signin). Only decides which buttons are drawn:
-    the real lock is Apache, which asks for the password on anything that changes the site."""
-    return request.cookies.get(EDITOR_COOKIE) == "1"
+    """True only for a session made by a passkey sign-in whose passkey is still enrolled. This is the lock."""
+    if "editor_ok" not in g:
+        ok = False
+        pk = session.get("pk")
+        con = g.get("con")
+        if (current_app.secret_key and session.get("editor") is True and isinstance(pk, int)
+                and not isinstance(pk, bool) and con is not None):
+            row = con.execute("SELECT credential_id FROM passkeys WHERE id=?", (pk,)).fetchone()
+            # Row ids can be reused after a delete, so the session also remembers which passkey it was.
+            ok = row is not None and session.get("pkc") == _cred_tag(row["credential_id"])
+        g.editor_ok = ok
+    return g.editor_ok
+
+
+def _cred_tag(credential_id):
+    return hashlib.sha256(bytes(credential_id)).hexdigest()[:32]
+
+
+def _start_session(pk_id):
+    row = g.con.execute("SELECT credential_id FROM passkeys WHERE id=?", (pk_id,)).fetchone()
+    session.clear()
+    session["editor"] = True
+    session["pk"] = pk_id
+    session["pkc"] = _cred_tag(row["credential_id"])
+    session.permanent = True
+
+
+def jerr(msg, status):
+    return jsonify(error=msg), status
 
 
 @bp.app_context_processor
@@ -62,12 +88,17 @@ def _inject():
 def _open():
     g.con = db.connect()
     if request.method == "POST":
-        # The browser sends the saved password to this site on any form post, even one started from
-        # another site. Only accept posts that started on our own pages.
+        # Only accept posts that started on our own pages, never ones started from another site.
         src = request.headers.get("Origin") or request.headers.get("Referer") or ""
         ours = {request.host, request.headers.get("X-Forwarded-Host", "")} - {""}
         if urlparse(src).netloc not in ours:
             abort(403, "cross-site post refused")
+    if request.method not in ("GET", "HEAD"):
+        if request.endpoint in OPEN_POSTS:
+            if not current_app.secret_key:
+                return jerr("sign-in is not set up", 503)
+        elif not is_editor():
+            return Response("Sign in first.", 403, mimetype="text/plain")
 
 
 @bp.teardown_request
@@ -284,27 +315,157 @@ def collect_now():
     return redirect(url_for("lk.sources"))
 
 
-@bp.post("/signin")
+# ---------- passkey sign-in ----------
+
+def safe_next(n):
+    """Only same-site paths, so a sign-in link cannot send the editor somewhere else."""
+    if n and n.startswith("/") and not n.startswith("//") and "\\" not in n and "\n" not in n and "\r" not in n:
+        return n
+    return url_for("lk.index")
+
+
+def _keep_challenge(purpose, chal):
+    session["chal"] = {"p": purpose, "c": bytes_to_base64url(chal)}
+
+
+def _take_challenge(purpose):
+    """Remove the stored challenge before anything is verified, so it works once and only for its purpose."""
+    c = session.pop("chal", None)
+    if isinstance(c, dict) and c.get("p") == purpose and isinstance(c.get("c"), str):
+        try:
+            return base64url_to_bytes(c["c"])
+        except ValueError:
+            return None
+    return None
+
+
+def _json_body():
+    d = request.get_json(silent=True)
+    return d if isinstance(d, dict) else {}
+
+
+@bp.get("/signin")
 def signin():
-    """Reaching this at all means Apache accepted the password (it guards every POST), so remember that
-    this browser is an editor and start drawing the editor buttons."""
-    resp = redirect(url_for("lk.index"))
-    resp.set_cookie(EDITOR_COOKIE, "1", max_age=90 * 86400, path=PREFIX or "/", httponly=True, samesite="Lax",
-                    secure=request.headers.get("X-Forwarded-Proto", request.scheme) == "https")
+    return render_template("signin.html", mode="signin", next=safe_next(request.args.get("next")))
+
+
+@bp.post("/signin/options")
+def signin_options():
+    opts, chal = passkeys.authentication_options()
+    _keep_challenge("auth", chal)
+    return Response(opts, mimetype="application/json")
+
+
+@bp.post("/signin/verify")
+def signin_verify():
+    chal = _take_challenge("auth")
+    cred = _json_body().get("credential")
+    if chal is None or not isinstance(cred, dict):
+        return jerr("That sign-in did not start properly. Try again.", 400)
+    try:
+        pk_id = passkeys.finish_authentication(g.con, cred, chal)
+    except passkeys.PasskeyError as e:
+        return jerr(str(e), 400)
+    _start_session(pk_id)
+    return jsonify(ok=True)
+
+
+@bp.get("/enroll/<token>")
+def enroll(token):
+    if not passkeys.token_ok(g.con, token):
+        resp = Response(render_template("signin.html", mode="expired"), 410)
+    else:
+        resp = Response(render_template("signin.html", mode="enroll", token=token))
+    resp.headers["Referrer-Policy"] = "no-referrer"
+    resp.headers["Cache-Control"] = "no-store"
     return resp
 
 
-@bp.get("/reader")
-def reader_view():
-    """Put the editor buttons away again, to see the site as a reader does."""
-    resp = redirect(url_for("lk.index"))
-    resp.delete_cookie(EDITOR_COOKIE, path=PREFIX or "/")
-    return resp
+def _enroll_allowed(token):
+    return is_editor() or (isinstance(token, str) and passkeys.token_ok(g.con, token))
 
 
-app = Flask(__name__, static_folder=None)
-app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024
-app.register_blueprint(bp)
+@bp.post("/enroll/options")
+def enroll_options():
+    if not _enroll_allowed(_json_body().get("token")):
+        return jerr("This enroll link has expired or was already used.", 403)
+    opts, chal = passkeys.registration_options(g.con)
+    _keep_challenge("reg", chal)
+    return Response(opts, mimetype="application/json")
+
+
+@bp.post("/enroll/verify")
+def enroll_verify():
+    chal = _take_challenge("reg")
+    body = _json_body()
+    token, cred, label = body.get("token"), body.get("credential"), body.get("label")
+    if not _enroll_allowed(token):
+        return jerr("This enroll link has expired or was already used.", 403)
+    if chal is None or not isinstance(cred, dict):
+        return jerr("That enrolment did not start properly. Try again.", 400)
+    try:
+        pk_id = passkeys.finish_registration(g.con, cred, chal, label if isinstance(label, str) else "",
+                                             None if is_editor() else token)
+    except passkeys.PasskeyError as e:
+        return jerr(str(e), 400)
+    _start_session(pk_id)
+    return jsonify(ok=True, next=url_for("lk.passkeys_page"))
+
+
+@bp.get("/passkeys")
+def passkeys_page():
+    if not is_editor():
+        return redirect(url_for("lk.signin", next=url_for("lk.passkeys_page")))
+    return render_template("passkeys.html", keys=passkeys.list_passkeys(g.con), current=session.get("pk"))
+
+
+@bp.post("/passkeys/<int:pk_id>/remove")
+def passkey_remove(pk_id):
+    passkeys.remove_passkey(g.con, pk_id)
+    return redirect(url_for("lk.passkeys_page") if is_editor() else url_for("lk.index"))
+
+
+@bp.post("/signout")
+def signout():
+    session.clear()
+    return redirect(url_for("lk.index"))
+
+
+def read_secret(env_file):
+    """LOOKOUT_SECRET from the environment, else from env_file. Only that one key is read from the file:
+    it also holds an API key that must stay out of this process's environment."""
+    v = os.environ.get("LOOKOUT_SECRET", "").strip()
+    if v:
+        return v
+    try:
+        with open(env_file, encoding="utf-8") as f:
+            for line in f:
+                k, sep, val = line.strip().partition("=")
+                if sep and k.strip() == "LOOKOUT_SECRET":
+                    return val.strip().strip("\"'")
+    except OSError:
+        pass
+    return None
+
+
+def create_app(env_file=ENV_FILE):
+    app = Flask(__name__, static_folder=None)
+    app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024
+    # No secret means no sessions: nobody can sign in and every change is refused. There is no fallback key.
+    app.secret_key = read_secret(env_file) or None
+    app.config.update(
+        SESSION_COOKIE_NAME="lk_session",
+        SESSION_COOKIE_HTTPONLY=True,
+        SESSION_COOKIE_SAMESITE="Lax",
+        SESSION_COOKIE_PATH=PREFIX or "/",
+        SESSION_COOKIE_SECURE=os.environ.get("LOOKOUT_INSECURE_COOKIE") != "1",
+        PERMANENT_SESSION_LIFETIME=dt.timedelta(days=30),
+    )
+    app.register_blueprint(bp)
+    return app
+
+
+app = create_app()
 
 if __name__ == "__main__":
     app.run("127.0.0.1", 8780, debug=True)

@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Passkeys · Lookout{% endblock %}
+{% block main %}
+<h1>Passkeys</h1>
+<p class="meta">These devices can sign in as the editor. Removing one signs that device out straight away.</p>
+<table>
+  <thead><tr><th>Name</th><th>Added</th><th>Last used</th><th></th></tr></thead>
+  <tbody>
+  {% for k in keys %}
+    <tr>
+      <td>{{ k.label or 'Unnamed' }}{% if k.id == current %} <span class="meta">(this browser)</span>{% endif %}</td>
+      <td>{{ k.created|when }}</td>
+      <td>{{ k.last_used|when or 'never' }}</td>
+      <td><form method="post" action="{{ url_for('lk.passkey_remove', pk_id=k.id) }}"><button class="quiet">Remove</button></form></td>
+    </tr>
+  {% else %}
+    <tr><td colspan="4" class="empty">No passkeys yet.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+<h2>Add this device</h2>
+<label for="label">Name for this device</label>
+<input id="label" maxlength="80" placeholder="For example: iPhone">
+<div class="row"><button onclick='lkEnroll({{ url_for("lk.enroll_options")|tojson }}, {{ url_for("lk.enroll_verify")|tojson }}, null, document.getElementById("label").value)'>Save a passkey</button></div>
+<p id="lk-status" class="msg" hidden role="status"></p>
+<script src="{{ url_for('lk.static', filename='passkey.js') }}?v=1"></script>
+{% endblock %}

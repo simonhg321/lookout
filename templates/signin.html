@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Editor sign-in' if mode == 'signin' else 'Passkey' }} · Lookout{% endblock %}
+{% block main %}
+{% if mode == 'expired' %}
+<h1>Link not valid</h1>
+<p class="msg">This link has expired or was already used.</p>
+<p class="meta">Ask for a new one.</p>
+{% elif mode == 'enroll' %}
+<h1>Add a passkey</h1>
+<p class="meta">This saves a passkey on this device so you can sign in as the editor. The link works once.</p>
+<label for="label">Name for this device</label>
+<input id="label" maxlength="80" placeholder="For example: MacBook">
+<div class="row"><button onclick='lkEnroll({{ url_for("lk.enroll_options")|tojson }}, {{ url_for("lk.enroll_verify")|tojson }}, {{ token|tojson }}, document.getElementById("label").value)'>Save a passkey</button></div>
+<p id="lk-status" class="msg" hidden role="status"></p>
+<script src="{{ url_for('lk.static', filename='passkey.js') }}?v=1"></script>
+{% else %}
+<h1>Editor sign-in</h1>
+<p class="meta">Only the person who writes Lookout needs this. Everyone else can read everything without signing in.</p>
+<div class="row"><button onclick='lkSignIn({{ url_for("lk.signin_options")|tojson }}, {{ url_for("lk.signin_verify")|tojson }}, {{ next|tojson }})'>Sign in with a passkey</button></div>
+<p id="lk-status" class="msg" hidden role="status"></p>
+<script src="{{ url_for('lk.static', filename='passkey.js') }}?v=1"></script>
+{% endif %}
+{% endblock %}

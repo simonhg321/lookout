@@ -4,6 +4,7 @@ import hashlib
 import hmac
 import os
 import secrets
+import sqlite3
 
 from webauthn import (generate_authentication_options, generate_registration_options, options_to_json,
                       verify_authentication_response, verify_registration_response)
@@ -82,6 +83,8 @@ def finish_registration(con, credential, challenge, label, token):
         con.rollback()
         if isinstance(e, PasskeyError):
             raise
+        if isinstance(e, sqlite3.IntegrityError):
+            raise PasskeyError("This passkey is already enrolled.") from e
         raise PasskeyError(f"Could not save the passkey: {e}") from e
     return cur.lastrowid
 
