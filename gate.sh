@@ -6,6 +6,8 @@
 #   sudo ~/lookout/gate.sh status           show the current mode
 #   sudo ~/lookout/gate.sh --undo           put the previous Apache file back (the current one is kept as .undone)
 #   ~/lookout/gate.sh print passkey|closed  show what that mode would install; changes nothing, needs no sudo
+#   ~/lookout/gate.sh check-lock            ask Lookout itself whether it refuses unsigned changes (no sudo, changes nothing)
+#   ~/lookout/gate.sh mode-of <file>        say which mode an Apache file is in (no sudo, changes nothing)
 #
 # Only /etc/apache2/lookout-location.conf is rewritten (previous copy kept as .prev). Apache is tested before reload.
 # passkey mode first checks that Lookout's own lock answers 403 on its own port. If not, nothing is changed.
@@ -17,9 +19,14 @@ HTP=/etc/apache2/.htpasswd-lookout
 PORT=8780
 MODE="${1:-status}"
 
-usage() { echo "usage: sudo $0 passkey|closed|status|--undo   or   $0 print passkey|closed" >&2; }
+usage() { echo "usage: sudo $0 passkey|closed|status|--undo   or   $0 print passkey|closed|check-lock|mode-of <file>" >&2; }
 
-prefix() { echo "/x-$(tr -cd 'a-f0-9' < "$APP/prefix.txt")/lookout"; }
+prefix() {
+  local h
+  h=$(tr -cd 'a-f0-9' < "$APP/prefix.txt") || return 1
+  [ -n "$h" ] || { echo "prefix.txt is missing or empty in $APP" >&2; return 1; }
+  echo "/x-$h/lookout"
+}
 
 # The Apache block for one mode, on stdout. Used by "print" and by the writing modes.
 block() {
@@ -45,16 +52,29 @@ ${auth}    Header set Cache-Control "no-store, no-cache, must-revalidate, privat
 CONF
 }
 
-# Safety interlock for passkey mode: Lookout itself must refuse an unsigned change (403).
-# Goes straight to the app port, around Apache. There is no way to skip this.
+# Safety interlock for passkey mode: Lookout itself must refuse an unsigned change.
+# Args: base URL of the app (no Apache), URL prefix. Goes straight to the app, around Apache, with a
+# same-origin Origin header so the app's cross-site check passes and its sign-in check is what answers.
+# Needs BOTH HTTP 403 and the text "Sign in first.". There is no way to skip this.
 require_app_lock() {
-  local code
-  code=$(curl -s -m 10 -o /dev/null -w '%{http_code}' -X POST -H 'Origin: https://instockornot.club' -d '' \
-         "http://127.0.0.1:$PORT$PREFIX/sources" || true)
-  if [ "$code" != 403 ]; then
+  local base="$1" pfx="$2" out code body
+  out=$(curl -s -m 10 -w '\n%{http_code}' -X POST -H "Origin: $base" -d '' "$base$pfx/sources" || true)
+  code=${out##*$'\n'}
+  body=${out%$'\n'*}
+  if [ "$code" != 403 ] || [[ "$body" != *"Sign in first."* ]]; then
     echo "Lookout's own lock did not answer 403 (got $code). NOT changing Apache. The site stays as it is." >&2
     exit 3
   fi
+}
+
+# Which mode an Apache file is in: passkey, closed, read-open, open, or unknown.
+mode_of() {
+  local f="$1" m
+  [ -f "$f" ] || { echo unknown; return 0; }
+  m=$(grep -o 'gate-mode: [a-z-]*' "$f" | head -n 1 | cut -d' ' -f2 || true)
+  if [ -n "$m" ]; then echo "$m"
+  elif grep -q 'Require valid-user' "$f" && ! grep -q 'LimitExcept' "$f"; then echo closed
+  else echo unknown; fi
 }
 
 apache_ok() { apachectl configtest 2>&1 | tee /dev/stderr | grep -q "Syntax OK"; }
@@ -70,9 +90,16 @@ case "$MODE" in
     exit 1 ;;
   print)
     case "${2:-}" in
-      passkey|closed) block "$2" "$(prefix)"; exit 0 ;;
+      passkey|closed) P="$(prefix)"; block "$2" "$P"; exit 0 ;;
       *) usage; exit 1 ;;
     esac ;;
+  check-lock)
+    P="$(prefix)"
+    require_app_lock "http://127.0.0.1:${LOOKOUT_PORT:-$PORT}" "$P"
+    echo "lock ok"; exit 0 ;;
+  mode-of)
+    [ -n "${2:-}" ] || { usage; exit 1; }
+    mode_of "$2"; exit 0 ;;
   passkey|closed|status|--undo) ;;
   *) usage; exit 1 ;;
 esac
@@ -87,6 +114,13 @@ fi
 
 if [ "$MODE" = --undo ]; then
   [ -f "$LOC.prev" ] || { echo "No $LOC.prev to go back to. Nothing changed." >&2; exit 1; }
+  PREFIX="$(prefix)"
+  case "$(mode_of "$LOC.prev")" in
+    passkey) require_app_lock "http://127.0.0.1:$PORT" "$PREFIX" ;;
+    closed|read-open) ;;
+    open) echo "The previous mode was open, which is retired. Not restoring it." >&2; exit 1 ;;
+    *) echo "Could not tell which mode $LOC.prev is in. Not restoring it. Nothing changed." >&2; exit 1 ;;
+  esac
   cp -p "$LOC" "$LOC.undone"
   cp -p "$LOC.prev" "$LOC"
   if apache_ok; then
@@ -100,7 +134,7 @@ if [ "$MODE" = --undo ]; then
 fi
 
 PREFIX="$(prefix)"
-[ "$MODE" = passkey ] && require_app_lock
+[ "$MODE" = passkey ] && require_app_lock "http://127.0.0.1:$PORT" "$PREFIX"
 
 NEW="$(block "$MODE" "$PREFIX")"
 cp -p "$LOC" "$LOC.prev"

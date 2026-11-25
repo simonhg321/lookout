@@ -134,3 +134,111 @@ def test_syntax():
     assert r.returncode == 0, r.stderr
     r = run(["bash", "-n", str(ROOT / "setsecret.sh")])
     assert r.returncode == 0, r.stderr
+
+
+# ---- review round 1 ----
+import http.server
+import threading
+
+
+def serve(handler_fn):
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):
+            handler_fn(self)
+
+        def log_message(self, *a):
+            pass
+
+    srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv
+
+
+def reply(h, code, body):
+    h.send_response(code)
+    h.send_header("Content-Length", str(len(body)))
+    if code == 302:
+        h.send_header("Location", "/login")
+    h.end_headers()
+    h.wfile.write(body.encode())
+
+
+def check_lock(app, port):
+    return run(["bash", str(ROOT / "gate.sh"), "check-lock"],
+               env={"LOOKOUT_APP": str(app), "LOOKOUT_PORT": str(port)})
+
+
+@pytest.mark.parametrize("code,body,want", [
+    (403, "Sign in first.", 0),
+    (403, "cross-site post refused", 3),
+    (302, "", 3),
+    (200, "ok", 3),
+])
+def test_check_lock_responses(app, code, body, want):
+    srv = serve(lambda h: reply(h, code, body))
+    try:
+        r = check_lock(app, srv.server_port)
+    finally:
+        srv.shutdown()
+    assert r.returncode == want, (r.stdout, r.stderr)
+    if want == 0:
+        assert "lock ok" in r.stdout
+    else:
+        assert "NOT changing Apache" in r.stderr
+
+
+def test_check_lock_nothing_listening(app):
+    import socket
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    r = check_lock(app, port)
+    assert r.returncode == 3
+    assert "NOT changing Apache" in r.stderr
+
+
+def test_check_lock_sends_same_origin(app):
+    seen = {}
+
+    def fn(h):
+        seen["path"] = h.path
+        ok = h.headers.get("Origin") == f"http://127.0.0.1:{h.server.server_port}"
+        reply(h, 403, "Sign in first." if ok else "cross-site post refused")
+
+    srv = serve(fn)
+    try:
+        r = check_lock(app, srv.server_port)
+    finally:
+        srv.shutdown()
+    assert r.returncode == 0, (r.stdout, r.stderr)
+    assert seen["path"] == f"/x-{HEX}/lookout/sources"
+
+
+@pytest.mark.parametrize("mode", ["passkey", "closed"])
+@pytest.mark.parametrize("content", [None, "", "zzz\n"])
+def test_print_needs_real_prefix(tmp_path, mode, content):
+    d = tmp_path / "noprefix"
+    d.mkdir()
+    if content is not None:
+        (d / "prefix.txt").write_text(content)
+    r = gate(d, "print", mode)
+    assert r.returncode != 0
+    assert "<Location" not in r.stdout
+
+
+@pytest.mark.parametrize("name,text,want", [
+    ("passkey", "# x gate-mode: passkey (no Apache password; y)\n<Location>\n</Location>\n", "passkey"),
+    ("closed", "# x gate-mode: closed\n AuthType Basic\n Require valid-user\n", "closed"),
+    ("readopen", "# x gate-mode: read-open\n <LimitExcept GET HEAD>\n Require valid-user\n </LimitExcept>\n", "read-open"),
+    ("open", "# x gate-mode: open\n    # no password\n", "open"),
+    ("noheader_closed", "AuthType Basic\nRequire valid-user\n", "closed"),
+    ("noheader_limit", "<LimitExcept GET>\nRequire valid-user\n</LimitExcept>\n", "unknown"),
+    ("garbage", "hello\n", "unknown"),
+])
+def test_mode_of(tmp_path, name, text, want):
+    f = tmp_path / name
+    f.write_text(text)
+    r = run(["bash", str(ROOT / "gate.sh"), "mode-of", str(f)])
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.strip() == want
