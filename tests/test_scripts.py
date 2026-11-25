@@ -203,6 +203,17 @@ def test_check_lock_message_shows_short_one_line_body(app):
     assert err.endswith("NOT changing Apache. The site stays as it is.")
 
 
+def test_check_lock_huge_body_still_gives_message(app):
+    srv = serve(lambda h: reply(h, 403, "y" * 300_000))
+    try:
+        r = check_lock(app, srv.server_port)
+    finally:
+        srv.shutdown()
+    assert r.returncode == 3, (r.returncode, r.stderr[-200:])
+    assert 'did not answer 403 "Sign in first."' in r.stderr
+    assert "(got HTTP 403: " + "y" * 80 + ")." in r.stderr
+
+
 def test_check_lock_nothing_listening(app):
     import socket
     s = socket.socket()

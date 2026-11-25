@@ -26,15 +26,11 @@ function lkPost(url, body) {
 
 var LK_OLD = 'This browser is too old for passkeys. Update it and try again.';
 
-function lkGo(path) {
-  var pre = (typeof LK_PREFIX === 'string') ? LK_PREFIX : '';
-  var inside = !pre || path === pre || (path && path.indexOf(pre + '/') === 0);
-  if (path && path.charAt(0) === '/' && path.charAt(1) !== '/' && !/[\\\u0000-\u001f\u007f]/.test(path) && inside) {
-    window.location.href = path;
-  }
+function lkGo(dest) {
+  window.location.href = dest;
 }
 
-function lkEnroll(optionsUrl, verifyUrl, token, label) {
+function lkEnroll(optionsUrl, verifyUrl, token, label, dest) {
   if (!window.PublicKeyCredential || !PublicKeyCredential.parseCreationOptionsFromJSON) {
     lkShow(LK_OLD, true); return;
   }
@@ -49,11 +45,11 @@ function lkEnroll(optionsUrl, verifyUrl, token, label) {
     return lkPost(verifyUrl, body);
   }).then(function (d) {
     lkShow('Passkey saved. Taking you there now.', false);
-    lkGo(d && d.next);
+    lkGo(dest);
   }).catch(function (e) { lkShow(e.message || String(e), true); });
 }
 
-function lkSignIn(optionsUrl, verifyUrl, next) {
+function lkSignIn(optionsUrl, verifyUrl, dest) {
   if (!window.PublicKeyCredential || !PublicKeyCredential.parseRequestOptionsFromJSON) {
     lkShow(LK_OLD, true); return;
   }
@@ -65,6 +61,6 @@ function lkSignIn(optionsUrl, verifyUrl, next) {
     return lkPost(verifyUrl, { credential: cred.toJSON() });
   }).then(function () {
     lkShow('Signed in.', false);
-    lkGo(next);
+    lkGo(dest);
   }).catch(function (e) { lkShow(e.message || String(e), true); });
 }

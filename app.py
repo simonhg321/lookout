@@ -84,7 +84,7 @@ def jerr(msg, status):
 
 @bp.app_context_processor
 def _inject():
-    return {"editor": is_editor(), "lk_prefix": PREFIX}
+    return {"editor": is_editor()}
 
 
 @bp.before_request
@@ -320,17 +320,9 @@ def collect_now():
 
 # ---------- passkey sign-in ----------
 
-def safe_next(n):
-    """Only paths inside Lookout (under PREFIX), so a sign-in link cannot send the editor somewhere else."""
-    if (n and n.startswith("/") and not n.startswith("//") and "\\" not in n
-            and not any(ord(c) < 0x20 or c == "\x7f" for c in n)
-            and (not PREFIX or n == PREFIX or n.startswith(PREFIX + "/"))):
-        return n
-    return url_for("lk.index")
-
-
 def _keep_challenge(purpose, chal):
     """The challenge lives on the server; the cookie only carries its id."""
+    passkeys.drop_challenge(g.con, session.pop("chal", None))
     session["chal"] = passkeys.save_challenge(g.con, chal, purpose)
 
 
@@ -351,7 +343,7 @@ def _json_body():
 
 @bp.get("/signin")
 def signin():
-    return render_template("signin.html", mode="signin", next=safe_next(request.args.get("next")))
+    return render_template("signin.html", mode="signin")
 
 
 @bp.post("/signin/options")
@@ -420,13 +412,13 @@ def enroll_verify():
     except passkeys.PasskeyError as e:
         return jerr(str(e), 400)
     _start_session(pk_id)
-    return jsonify(ok=True, next=url_for("lk.passkeys_page"))
+    return jsonify(ok=True)
 
 
 @bp.get("/passkeys")
 def passkeys_page():
     if not is_editor():
-        return redirect(url_for("lk.signin", next=url_for("lk.passkeys_page")))
+        return redirect(url_for("lk.signin"))
     return render_template("passkeys.html", keys=passkeys.list_passkeys(g.con), current=session.get("pk"))
 
 

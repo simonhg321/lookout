@@ -169,16 +169,24 @@ def test_user_handle_is_namespaced(con):
     assert json.loads(opts)["user"]["id"] == bytes_to_base64url(b"lookout:simon")
 
 
-def test_save_challenge_cap(con):
-    for _ in range(passkeys.MAX_OPEN_CHALLENGES):
+def test_save_challenge_cap(con, monkeypatch):
+    monkeypatch.setattr(passkeys, "MAX_OPEN_CHALLENGES", 5)
+    for _ in range(5):
         passkeys.save_challenge(con, b"c", "auth")
     with pytest.raises(PasskeyError, match="Too many sign-in attempts in progress. Try again in a few minutes."):
         passkeys.save_challenge(con, b"c", "auth")
-    assert con.execute("SELECT COUNT(*) FROM challenges").fetchone()[0] == passkeys.MAX_OPEN_CHALLENGES
+    # registration challenges are never capped and do not count
+    for _ in range(7):
+        passkeys.save_challenge(con, b"c", "reg")
+    assert con.execute("SELECT COUNT(*) FROM challenges WHERE purpose='auth'").fetchone()[0] == 5
     # expired rows are pruned first, so they never count against the cap
     con.execute("UPDATE challenges SET expires='2000-01-01T00:00:00Z'")
     con.commit()
     passkeys.save_challenge(con, b"c", "auth")
+
+
+def test_max_open_challenges_value():
+    assert passkeys.MAX_OPEN_CHALLENGES == 5000
 
 
 def test_epoch(con):
@@ -186,3 +194,14 @@ def test_epoch(con):
     assert passkeys.bump_epoch(con) == 1
     assert passkeys.bump_epoch(con) == 2
     assert passkeys.get_epoch(con) == 2
+
+
+def test_bump_epoch_from_two_connections(con):
+    import sqlite3
+    other = db.connect()
+    try:
+        assert passkeys.bump_epoch(con) == 1
+        assert passkeys.bump_epoch(other) == 2
+        assert passkeys.get_epoch(con) == 2
+    finally:
+        other.close()

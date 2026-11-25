@@ -63,7 +63,9 @@ require_app_lock() {
   body=${out%$'\n'*}
   if [ "$code" != 403 ] || [[ "$body" != *"Sign in first."* ]]; then
     local snip
-    snip=$(printf '%s' "$body" | head -c 80 | tr '\r\n' '  ')
+    snip=${body:0:80}
+    snip=${snip//$'\n'/ }
+    snip=${snip//$'\r'/ }
     echo "Lookout's own lock did not answer 403 \"Sign in first.\" (got HTTP $code: $snip). NOT changing Apache. The site stays as it is." >&2
     exit 3
   fi
@@ -143,15 +145,15 @@ if [ "$MODE" = --undo ]; then
   exit 0
 fi
 
-if [ "$(mode_of "$LOC")" = "$MODE" ]; then
+PREFIX="$(prefix)"
+NEW="$(block "$MODE" "$PREFIX")"
+if [ "$NEW" = "$(cat "$LOC")" ]; then
   echo "Already in $MODE mode. Nothing changed."
   exit 0
 fi
 
-PREFIX="$(prefix)"
 [ "$MODE" = passkey ] && require_app_lock "http://127.0.0.1:$PORT" "$PREFIX"
 
-NEW="$(block "$MODE" "$PREFIX")"
 cp -p "$LOC" "$LOC.prev"
 printf '%s\n' "$NEW" > "$LOC"
 

@@ -307,29 +307,31 @@ def prefixed(con, monkeypatch):
     return app.test_client()
 
 
-def next_value(c, url, n):
-    """The next value the sign-in page hands to its script (the last argument of lkSignIn)."""
-    html = c.get(url + "?next=" + n).get_data(as_text=True)
-    m = re.search(r'lkSignIn\(.*, ("[^"]*")\)\'', html)
-    assert m, html
-    return json.loads(m.group(1))
+HOSTILE = ("//evil.example", "https://evil.example", "/x-abc/lookout/../../other/", "/x-abc/lookout/%252e%252e/other",
+           "/other-app/", "%09/evil.example")
+
+
+def test_signin_ignores_next(prefixed):
+    home = "/x-abc/lookout/"
+    for bad in HOSTILE:
+        html = prefixed.get("/x-abc/lookout/signin?next=" + bad).get_data(as_text=True)
+        for frag in ("evil.example", "other", "%252e", "..", "next"):
+            if frag in bad:
+                assert frag not in html, (bad, frag)
+        m = re.search(r'lkSignIn\(.*, ("[^"]*")\)\'', html)
+        assert m and json.loads(m.group(1)) == home, bad
 
 
 def test_signin_next_must_be_local(client, con):
-    assert b"evil.example" not in client.get("/signin?next=//evil.example/x").data
-    assert b"evil.example" not in client.get("/signin?next=https://evil.example/").data
-    for bad in ("%09/evil.example", "/%09/evil.example", "%0a/evil.example", "/x%00", "/%7f"):
-        assert next_value(client, "/signin", bad) == "/", bad
-    assert next_value(client, "/signin", "/feed") == "/feed"
+    html = client.get("/signin?next=//evil.example/x").get_data(as_text=True)
+    assert "evil.example" not in html
+    m = re.search(r'lkSignIn\(.*, ("[^"]*")\)\'', html)
+    assert m and json.loads(m.group(1)) == "/"
 
 
-def test_signin_next_must_stay_inside_lookout(prefixed):
-    home = "/x-abc/lookout/"
-    for ok in ("/x-abc/lookout", "/x-abc/lookout/feed", "/x-abc/lookout/post/a?b=1"):
-        assert next_value(prefixed, "/x-abc/lookout/signin", ok) == ok
-    for bad in ("/other-app/", "/x-abc/lookoutevil", "/", "/x-abc/lookout/a%00", "//evil.example/x",
-                "/x-abc/lookout%5cx"):
-        assert next_value(prefixed, "/x-abc/lookout/signin", bad) == home, bad
+def test_passkeys_page_redirect_has_no_next(client, con):
+    r = client.get("/passkeys")
+    assert r.status_code == 302 and "next" not in r.headers["Location"]
 
 
 def test_old_cookie_cannot_replay_assertion(client, con):
@@ -399,10 +401,33 @@ def test_signout_all_ends_live_session(client, con, capsys):
 
 
 def test_signin_options_capped_returns_429(client, con, monkeypatch):
-    monkeypatch.setattr(passkeys, "MAX_OPEN_CHALLENGES", 3, raising=False)
+    monkeypatch.setattr(passkeys, "MAX_OPEN_CHALLENGES", 3)
     for _ in range(3):
-        assert post_json(client, "/signin/options", {}).status_code == 200
+        assert post_json(lk_other(client), "/signin/options", {}).status_code == 200
     r = post_json(client, "/signin/options", {})
     assert r.status_code == 429
     assert "Too many sign-in attempts in progress" in r.get_json()["error"]
     assert con.execute("SELECT COUNT(*) FROM challenges").fetchone()[0] == 3
+
+
+def lk_other(client):
+    """A fresh cookieless client for the same app."""
+    return client.application.test_client()
+
+
+def test_full_auth_cap_does_not_block_enrollment(lk, client, con, monkeypatch):
+    monkeypatch.setattr(passkeys, "MAX_OPEN_CHALLENGES", 3)
+    for _ in range(3):
+        assert post_json(lk_other(client), "/signin/options", {}).status_code == 200
+    assert post_json(client, "/signin/options", {}).status_code == 429
+    enroll(client, con)  # token enroll still works with the auth cap full
+    assert len(passkeys.list_passkeys(con)) == 1
+
+
+def test_same_client_holds_one_challenge(client, con):
+    for _ in range(3):
+        assert post_json(client, "/signin/options", {}).status_code == 200
+    assert con.execute("SELECT COUNT(*) FROM challenges").fetchone()[0] == 1
+    token = passkeys.new_enroll_token(con)
+    assert post_json(client, "/enroll/options", {"token": token}).status_code == 200
+    assert con.execute("SELECT COUNT(*) FROM challenges").fetchone()[0] == 1
