@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}{{ p.title }} · Lookout{% endblock %}
+{% block main %}
+<article>
+  <h1>{{ p.title }}</h1>
+  <div class="meta">
+    <span class="pill {{ p.status }}">{{ p.status }}</span>
+    {{ p.author }} · created {{ p.created|when }} · updated {{ p.updated|when }}{% if p.tags %} · {{ p.tags.replace(',', ' · ') }}{% endif %}
+    {% if p.source_url|safe_url %} · <a href="{{ p.source_url|safe_url }}" target="_blank" rel="noopener noreferrer">source</a>{% endif %}
+  </div>
+  <div class="row">
+    {% if editor %}<a class="btn" href="{{ url_for('lk.edit', slug=p.slug) }}">Edit</a>{% endif %}
+    <a class="btn quiet" href="{{ url_for('lk.post_raw', slug=p.slug) }}" target="_blank">Plain text to copy</a>
+    {% if editor %}
+    <form method="post" action="{{ url_for('lk.set_status', slug=p.slug) }}">
+      {% if p.status == 'ready' %}<button class="quiet" name="status" value="draft">Back to draft</button>
+      {% else %}<button class="quiet" name="status" value="ready">Mark ready</button>{% endif %}
+    </form>
+    <form method="post" action="{{ url_for('lk.set_status', slug=p.slug) }}">
+      {% if p.status == 'junk' %}<button class="quiet" name="status" value="draft">Restore</button>
+      {% else %}<button class="quiet" name="status" value="junk">Move to junk</button>{% endif %}
+    </form>
+    {% endif %}
+  </div>
+  <div class="body">{{ body }}</div>
+</article>
+{% if notes or editor %}
+<section id="notes">
+  <h2>Notes</h2>
+  {% for n in notes %}
+    <div class="note"><div class="meta">{{ n.author }} · {{ n.created|when }}</div>{{ render_md(n.body) }}</div>
+  {% else %}
+    <p class="empty">No notes yet.</p>
+  {% endfor %}
+  {% if editor %}
+  <form method="post" action="{{ url_for('lk.add_note', slug=p.slug) }}">
+    <label for="note-body">Add a note</label>
+    <textarea id="note-body" name="body" rows="4" required></textarea>
+    <button>Add note</button>
+  </form>
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}

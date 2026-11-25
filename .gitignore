@@ -1,0 +1,9 @@
+junk/
+__pycache__/
+.pytest_cache/
+.superpowers/
+data/
+venv/
+.env
+prefix.txt
+.DS_Store

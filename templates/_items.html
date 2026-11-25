@@ -1,0 +1,24 @@
+{% macro item_list(items, actions=true) %}
+<ul class="items">
+{% for i in items %}
+  <li>
+    <div class="item-head">
+      {% if i.score is not none %}<span class="score s{{ 'hi' if i.score >= 7 else ('mid' if i.score >= 4 else 'lo') }}" title="Relevance to a financial-institution security team, 0 to 10">{{ i.score }}</span>{% endif %}
+      {% if i.url|safe_url %}<a href="{{ i.url|safe_url }}" target="_blank" rel="noopener noreferrer">{{ i.title or '(no headline)' }}</a>{% else %}{{ i.title or '(no headline)' }}{% endif %}
+    </div>
+    <div class="meta">{{ i.source }} · {{ i.published|when }}{% if i.starred %} · <span class="star">starred</span>{% endif %}</div>
+    {% if i.why %}<p class="why">{{ i.why }}{% if i.topics %} <span class="topics">{{ i.topics.replace(',', ' · ') }}</span>{% endif %}</p>{% endif %}
+    {% if i.summary %}<p class="summary">{{ i.summary }}</p>{% endif %}
+    {% if actions and editor %}
+    <div class="row">
+      <form method="post" action="{{ url_for('lk.item_action', item_id=i.id, action='draft') }}"><button>Start a write-up</button></form>
+      <form method="post" action="{{ url_for('lk.item_action', item_id=i.id, action='star') }}"><button class="quiet">{{ 'Unstar' if i.starred else 'Star' }}</button></form>
+      <form method="post" action="{{ url_for('lk.item_action', item_id=i.id, action='hide') }}"><button class="quiet">Hide</button></form>
+    </div>
+    {% endif %}
+  </li>
+{% else %}
+  <li class="empty">Nothing here yet.</li>
+{% endfor %}
+</ul>
+{% endmacro %}

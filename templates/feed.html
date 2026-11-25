@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% from "_items.html" import item_list with context %}
+{% block main %}
+<h1>Feed</h1>
+<form method="get" class="row filter">
+  <input name="q" value="{{ q }}" placeholder="Search headlines" aria-label="Search headlines">
+  <select name="source" aria-label="Source">
+    <option value="">All sources</option>
+    {% for s in sources %}<option value="{{ s.id }}" {{ 'selected' if src == s.id|string }}>{{ s.name }}</option>{% endfor %}
+  </select>
+  <select name="sort" aria-label="Sort">
+    <option value="new" {{ 'selected' if sort != 'score' }}>Newest first</option>
+    <option value="score" {{ 'selected' if sort == 'score' }}>Most relevant first</option>
+  </select>
+  <select name="min" aria-label="Minimum score">
+    <option value="">Any score</option>
+    {% for m in ['4','7','9'] %}<option value="{{ m }}" {{ 'selected' if min_score == m }}>Score {{ m }} and up</option>{% endfor %}
+  </select>
+  <label class="check"><input type="checkbox" name="starred" value="1" {{ 'checked' if only_star }}> Starred only</label>
+  <button>Filter</button>
+</form>
+<p class="meta">{{ items|length }} headlines shown. The number beside each one is its relevance to a financial-institution security team, from 0 to 10, scored by an AI model from the headline and summary alone. Use it to decide what to read first. <a href="{{ url_for('lk.post', slug='faq') }}">How far to trust it</a>.</p>
+{% if editor %}<p class="meta">Editors: 200 shown at most{% if rank_status %} · ranking last ran {{ rank_status[0] }}: {{ rank_status[1] }}{% else %} · ranking has not run yet{% endif %}</p>{% endif %}
+{{ item_list(items) }}
+{% endblock %}

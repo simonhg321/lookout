@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block main %}
+<h1>Sources</h1>
+{% if msg %}<p class="msg">{{ msg }}</p>{% endif %}
+<table>
+  <thead><tr><th>Name</th><th>Headlines collected</th><th>Last read</th>{% if editor %}<th>Result</th><th></th>{% endif %}</tr></thead>
+  <tbody>
+  {% for s in sources %}
+    <tr class="{{ '' if s.enabled else 'off' }}">
+      <td><a href="{{ url_for('lk.feed', source=s.id) }}">{{ s.name }}</a><div class="meta url">{{ s.url }}</div></td>
+      <td>{{ s.n }}</td>
+      <td>{{ s.last_checked|when or 'never' }}</td>
+      {% if editor %}
+      <td class="{{ 'err' if (s.last_status or '').startswith('ERROR') }}">{{ s.last_status or '' }}</td>
+      <td><form method="post" action="{{ url_for('lk.source_toggle', sid=s.id) }}"><button class="quiet">{{ 'Turn off' if s.enabled else 'Turn on' }}</button></form></td>
+      {% endif %}
+    </tr>
+  {% else %}
+    <tr><td colspan="5" class="empty">No sources yet.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% if editor %}<form method="post" action="{{ url_for('lk.collect_now') }}"><button>Read all sources now</button></form>{% endif %}
+<p class="meta">Sources are read automatically every 30 minutes. All of them are public.{% if editor %} Reading now takes up to a minute; refresh this page to see results.{% else %} A greyed-out row is a source that is switched off. To suggest a source, tell Simon.{% endif %}</p>
+
+<h2>Ranking</h2>
+{% if editor %}<p class="meta">{% if rank_status %}Last run {{ rank_status[0] }}: {{ rank_status[1] }}{% else %}Has not run yet.{% endif %}</p>{% endif %}
+<p class="meta">After each collection a small model scores new headlines 0 to 10 for a financial-institution security team. It has no tools and can only return scores.</p>
+
+{% if editor %}
+<h2>Add a source</h2>
+<form method="post" class="stack">
+  <label for="name">Name</label>
+  <input id="name" name="name" required>
+  <label for="url">Feed address (RSS or Atom)</label>
+  <input id="url" name="url" type="url" placeholder="https://example.com/feed/" required>
+  <div class="row"><button>Add source</button></div>
+</form>
+{% endif %}
+{% endblock %}

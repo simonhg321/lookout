@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% from "_items.html" import item_list with context %}
+{% block main %}
+<p class="intro">Lookout is a plain-English view of AI-enabled threats and other security news that matters to a financial institution. Write-ups reduce a long advisory to what happened, why it matters and what to do. The feed collects public headlines every 30 minutes and scores them so the important ones rise to the top. New here? <a href="{{ url_for('lk.post', slug='faq') }}">Read the FAQ</a>.</p>
+<section>
+  <h1>Write-ups</h1>
+  <ul class="posts">
+  {% for p in posts %}
+    <li>
+      <a class="post-title" href="{{ url_for('lk.post', slug=p.slug) }}">{{ p.title }}</a>
+      <div class="meta"><span class="pill {{ p.status }}">{{ p.status }}</span> {{ p.author }} · updated {{ p.updated|when }}{% if p.tags %} · {{ p.tags.replace(',', ' · ') }}{% endif %}</div>
+    </li>
+  {% else %}
+    <li class="empty">No write-ups yet.{% if editor %} Start one from the feed or with New write-up.{% endif %}</li>
+  {% endfor %}
+  </ul>
+  {% if editor %}<p class="meta"><a href="{{ url_for('lk.junk') }}">Junked write-ups</a></p>{% endif %}
+</section>
+{% if top %}
+<section>
+  <h2>Most relevant, last 3 days</h2>
+  <p class="meta">The number is how relevant a headline is to a financial-institution security team, from 0 to 10. An AI model scores it from the headline and summary alone; these scored 7 or higher. <a href="{{ url_for('lk.post', slug='faq') }}">How far to trust it</a>.</p>
+  {{ item_list(top) }}
+</section>
+{% endif %}
+{% if starred %}
+<section>
+  <h2>Starred from the feed</h2>
+  {{ item_list(starred) }}
+</section>
+{% endif %}
+<section>
+  <h2>Latest headlines</h2>
+  {{ item_list(latest, actions=false) }}
+  <p><a href="{{ url_for('lk.feed') }}">Open the full feed</a></p>
+</section>
+{% endblock %}

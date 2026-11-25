@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>{% block title %}Lookout{% endblock %}</title>
+<link rel="stylesheet" href="{{ url_for('lk.static', filename='style.css') }}?v=6">
+</head>
+<body>
+<header>
+  <a class="brand" href="{{ url_for('lk.index') }}">Lookout</a>
+  <nav>
+    <a href="{{ url_for('lk.index') }}">Write-ups</a>
+    <a href="{{ url_for('lk.feed') }}">Feed</a>
+    <a href="{{ url_for('lk.sources') }}">Sources</a>
+    <a href="{{ url_for('lk.post', slug='faq') }}">FAQ</a>
+    {% if editor %}
+    <a class="btn" href="{{ url_for('lk.new') }}">New write-up</a>
+    <a class="small" href="{{ url_for('lk.reader_view') }}" title="Put the editor buttons away and see the site as a reader does">Reader view</a>
+    {% else %}
+    <form class="signin" method="post" action="{{ url_for('lk.signin') }}"><button class="link" title="For the people who write and edit Lookout. Asks for the password.">Editor sign-in</button></form>
+    {% endif %}
+  </nav>
+</header>
+<main>{% block main %}{% endblock %}</main>
+</body>
+</html>

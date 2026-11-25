@@ -1,0 +1,67 @@
+"""Command line for Lookout, used over ssh so a Claude can post without a web login.
+
+    python cli.py post --title "T" [--author dsc] [--tags a,b] [--source-url URL] [--slug s] < body.md
+    python cli.py post --slug existing-slug --update < body.md      replace the body of an existing post
+    python cli.py note --slug s [--author dsc] < note.txt
+    python cli.py source NAME URL
+    python cli.py list
+"""
+import argparse
+import sys
+
+import db
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("post")
+    p.add_argument("--title"); p.add_argument("--author", default="dsc"); p.add_argument("--tags", default="")
+    p.add_argument("--source-url", default=""); p.add_argument("--slug"); p.add_argument("--update", action="store_true")
+    n = sub.add_parser("note")
+    n.add_argument("--slug", required=True); n.add_argument("--author", default="dsc")
+    s = sub.add_parser("source"); s.add_argument("name"); s.add_argument("url")
+    sub.add_parser("list")
+    a = ap.parse_args()
+    con = db.connect()
+    t = db.now()
+
+    if a.cmd == "post":
+        body = sys.stdin.read()
+        if a.update:
+            row = con.execute("SELECT id FROM posts WHERE slug=?", (a.slug,)).fetchone()
+            if not row:
+                sys.exit(f"no post with slug {a.slug!r}")
+            con.execute("UPDATE posts SET body_md=?, updated=? WHERE id=?", (body, t, row["id"]))
+            if a.title:
+                con.execute("UPDATE posts SET title=? WHERE id=?", (a.title, row["id"]))
+            slug = a.slug
+        else:
+            if not a.title:
+                sys.exit("--title is required for a new post")
+            slug = db.slugify(con, a.title, a.slug)
+            con.execute("INSERT INTO posts (slug,title,body_md,author,tags,source_url,created,updated) VALUES (?,?,?,?,?,?,?,?)",
+                        (slug, a.title, body, a.author, a.tags, a.source_url, t, t))
+        con.commit()
+        print(slug)
+    elif a.cmd == "note":
+        row = con.execute("SELECT id FROM posts WHERE slug=?", (a.slug,)).fetchone()
+        if not row:
+            sys.exit(f"no post with slug {a.slug!r}")
+        con.execute("INSERT INTO notes (post_id,author,body,created) VALUES (?,?,?,?)", (row["id"], a.author, sys.stdin.read().strip(), t))
+        con.commit()
+        print("note added")
+    elif a.cmd == "source":
+        con.execute("INSERT OR IGNORE INTO sources (name,url) VALUES (?,?)", (a.name, a.url))
+        con.commit()
+        print("ok")
+    elif a.cmd == "list":
+        for r in con.execute("SELECT slug,status,author,updated,title FROM posts ORDER BY updated DESC"):
+            print(f"{r['updated']}  {r['status']:<6} {r['author']:<8} {r['slug']:<40} {r['title']}")
+        print()
+        for r in con.execute("SELECT name,enabled,last_checked,last_status FROM sources ORDER BY name"):
+            print(f"{'on ' if r['enabled'] else 'off'} {r['name']:<28} {r['last_checked'] or 'never':<21} {r['last_status'] or ''}")
+
+
+if __name__ == "__main__":
+    main()

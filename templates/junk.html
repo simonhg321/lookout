@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block main %}
+<h1>Junked write-ups</h1>
+<p class="meta">Nothing is deleted. Open one and choose Restore to bring it back.</p>
+<ul class="posts">
+{% for p in posts %}
+  <li><a class="post-title" href="{{ url_for('lk.post', slug=p.slug) }}">{{ p.title }}</a>
+  <div class="meta">{{ p.author }} · junked {{ p.updated|when }}</div></li>
+{% else %}
+  <li class="empty">The junk is empty.</li>
+{% endfor %}
+</ul>
+{% endblock %}
