@@ -318,7 +318,8 @@ def collect_now():
 
 def safe_next(n):
     """Only same-site paths, so a sign-in link cannot send the editor somewhere else."""
-    if n and n.startswith("/") and not n.startswith("//") and "\\" not in n and "\n" not in n and "\r" not in n:
+    if (n and n.startswith("/") and not n.startswith("//") and "\\" not in n
+            and not any(ord(c) < 0x20 or c == "\x7f" for c in n)):
         return n
     return url_for("lk.index")
 

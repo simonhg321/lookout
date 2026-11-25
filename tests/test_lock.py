@@ -291,6 +291,8 @@ def test_cross_site_post_still_refused(client, con):
 def test_signin_next_must_be_local(client, con):
     assert b"evil.example" not in client.get("/signin?next=//evil.example/x").data
     assert b"evil.example" not in client.get("/signin?next=https://evil.example/").data
+    for bad in ("%09/evil.example", "/%09/evil.example", "%0a/evil.example", "/x%00", "/%7f"):
+        assert b"evil.example" not in client.get("/signin?next=" + bad).data, bad
     assert b"/feed" in client.get("/signin?next=/feed").data
 
 

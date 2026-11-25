@@ -22,7 +22,9 @@ function lkPost(url, body) {
 var LK_OLD = 'This browser is too old for passkeys. Update it and try again.';
 
 function lkGo(path) {
-  if (path && path.charAt(0) === '/' && path.charAt(1) !== '/') { window.location.href = path; }
+  if (path && path.charAt(0) === '/' && path.charAt(1) !== '/' && !/[\\\u0000-\u001f\u007f]/.test(path)) {
+    window.location.href = path;
+  }
 }
 
 function lkEnroll(optionsUrl, verifyUrl, token, label) {
