@@ -2,8 +2,7 @@
 {% from "_items.html" import item_list with context %}
 {% block main %}
 <p class="intro">Lookout is a plain-English view of AI-enabled threats and other security news that matters to a financial institution. Write-ups reduce a long advisory to what happened, why it matters and what to do. The feed collects public headlines every 30 minutes and scores them so the important ones rise to the top. New here? <a href="{{ url_for('lk.post', slug='faq') }}">Read the FAQ</a>.</p>
-<section>
-  <h1>Write-ups</h1>
+{% macro shelf(posts, empty) %}
   <ul class="posts">
   {% for p in posts %}
     <li>
@@ -11,10 +10,24 @@
       <div class="meta"><span class="pill {{ p.status }}">{{ p.status }}</span> {{ p.author }} · updated {{ p.updated|when }}{% if p.tags %} · {{ p.tags.replace(',', ' · ') }}{% endif %}</div>
     </li>
   {% else %}
-    <li class="empty">No write-ups yet.{% if editor %} Start one from the feed or with New write-up.{% endif %}</li>
+    <li class="empty">{{ empty }}</li>
   {% endfor %}
   </ul>
-  {% if editor %}<p class="meta"><a href="{{ url_for('lk.junk') }}">Junked write-ups</a></p>{% endif %}
+{% endmacro %}
+<section>
+  <h1>Attack or patch?</h1>
+  <p class="meta">Both sides of the AI security story. Attackers are getting faster. So is the fixing, and the fixing has costs of its own.</p>
+  <h2 id="attack">Attack</h2>
+  <p class="meta">What adversaries are doing, and how to spot it.</p>
+  {{ shelf(shelves['attack'], 'No write-ups here yet.') }}
+  <h2 id="patch">Patch</h2>
+  <p class="meta">The flood of newly found flaws, the rush to fix them, and what the fixing breaks.</p>
+  {{ shelf(shelves['patch'], 'First write-up coming soon.') }}
+  {% if shelves[''] %}
+  <h2 id="more">About Lookout</h2>
+  {{ shelf(shelves[''], '') }}
+  {% endif %}
+  {% if editor %}<p class="meta">A write-up goes on a shelf by its tag: <code>attack</code> or <code>patch</code>. <a href="{{ url_for('lk.junk') }}">Junked write-ups</a></p>{% endif %}
 </section>
 {% if top %}
 <section>
