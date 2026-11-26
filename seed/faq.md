@@ -44,7 +44,7 @@ Public headlines and their public summaries, for scoring. Nothing about our orga
 
 ## Who can read it, and who can change it?
 
-Anyone with the link can read. Changes need a login, which today is only me. The site is not listed in search engines. If we ever need to hold more sensitive material, the whole site can be put behind the login in one step.
+Anyone with the link can read. Changes need a login, which today is only me. The site is not listed in search engines. If we ever need to hold more sensitive material, the whole site can be put behind the login.
 
 ## How do I ask for a topic or flag something?
 
@@ -53,7 +53,7 @@ Send me the link or the document and one line on why it caught your eye. If you 
 ## What is next?
 
 - Tune the scoring with your feedback on what it over- and under-rates. Scoring went live on November 24.
-- A second ARTEX write-up from the Microsoft and Mandiant reports the FBI notice was built on.
+- Update the November outages write-up when the FAA and Chase publish their findings.
 - A weekly "five things worth your time" summary.
 - Whatever you tell me is missing.
 
