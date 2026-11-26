@@ -5,6 +5,10 @@
     python cli.py note --slug s [--author dsc] < note.txt
     python cli.py source NAME URL
     python cli.py list
+    python cli.py items [--hours 48] [--min-score N]   feed headlines, best first (tab-separated)
+    python cli.py junk-item ID [ID ...]   hide feed headlines that are ads or junk (can be undone)
+    python cli.py unjunk-item ID [ID ...] put them back
+    python cli.py junked                  list hidden feed headlines
     python cli.py passkey-link            one-time link to enroll a passkey (recovery over ssh)
     python cli.py passkeys                list enrolled passkeys
     python cli.py passkey-remove N        remove passkey number N
@@ -43,6 +47,10 @@ def main(argv=None):
     n.add_argument("--slug", required=True); n.add_argument("--author", default="dsc")
     s = sub.add_parser("source"); s.add_argument("name"); s.add_argument("url")
     sub.add_parser("list")
+    it = sub.add_parser("items"); it.add_argument("--hours", type=int, default=48); it.add_argument("--min-score", type=int, default=0)
+    for name in ("junk-item", "unjunk-item"):
+        sub.add_parser(name).add_argument("ids", type=int, nargs="+")
+    sub.add_parser("junked")
     sub.add_parser("passkey-link")
     sub.add_parser("passkeys")
     pr = sub.add_parser("passkey-remove"); pr.add_argument("n", type=int)
@@ -80,6 +88,26 @@ def main(argv=None):
         con.execute("INSERT OR IGNORE INTO sources (name,url) VALUES (?,?)", (a.name, a.url))
         con.commit()
         print("ok")
+    elif a.cmd in ("items", "junked"):
+        import datetime as dt
+        sql = ("SELECT i.id, i.score, s.name AS source, i.published, i.title, i.url, i.why "
+               "FROM items i JOIN sources s ON s.id=i.source_id ")
+        if a.cmd == "junked":
+            rows = con.execute(sql + "WHERE i.hidden=1 ORDER BY i.published DESC").fetchall()
+        else:
+            since = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=a.hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
+            rows = con.execute(sql + "WHERE i.hidden=0 AND i.published>=? AND COALESCE(i.score,0)>=? "
+                               "ORDER BY COALESCE(i.score,-1) DESC, i.published DESC", (since, a.min_score)).fetchall()
+        clean = lambda v: " ".join(str(v).split())  # headlines are outside text: keep each on one line
+        print("id\tscore\tsource\tpublished\ttitle\turl\twhy")
+        for r in rows:
+            print("\t".join(clean("-" if v is None else v) for v in r))
+    elif a.cmd in ("junk-item", "unjunk-item"):
+        n = 0
+        for i in a.ids:
+            n += con.execute("UPDATE items SET hidden=? WHERE id=?", (1 if a.cmd == "junk-item" else 0, i)).rowcount
+        con.commit()
+        print(f"{n} of {len(a.ids)} headlines {'hidden' if a.cmd == 'junk-item' else 'put back'}")
     elif a.cmd == "passkey-link":
         import passkeys
         origin = os.environ.get("LOOKOUT_ORIGIN", "https://instockornot.club")

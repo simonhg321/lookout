@@ -119,3 +119,47 @@ def test_list_runs_without_passkeys_library(con, capsys, monkeypatch):
     capsys.readouterr()
     with pytest.raises(ImportError):
         cli.main(["passkeys"])
+
+
+def add_item(con, n, title, score=None, hours_ago=1, hidden=0):
+    import datetime as dt
+    con.execute("INSERT OR IGNORE INTO sources (id,name,url) VALUES (1,'Feed','https://example.org/feed')")
+    when = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=hours_ago)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    con.execute("INSERT INTO items (id,source_id,guid,title,url,published,fetched,hidden,score,why) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                (n, 1, f"g{n}", title, f"https://example.org/{n}", when, when, hidden, score, "because"))
+    con.commit()
+
+
+def item_ids(out):
+    lines = out.strip().splitlines()
+    assert lines[0].split("\t") == ["id", "score", "source", "published", "title", "url", "why"]
+    return [int(l.split("\t")[0]) for l in lines[1:]]
+
+
+def test_items_best_first_recent_only(con, capsys):
+    add_item(con, 1, "low", score=2)
+    add_item(con, 2, "high\twith a tab\nand a newline", score=9)
+    add_item(con, 3, "old", score=10, hours_ago=100)
+    add_item(con, 4, "hidden", score=10, hidden=1)
+    add_item(con, 5, "unranked")
+    cli.main(["items"])
+    out = capsys.readouterr().out
+    assert item_ids(out) == [2, 1, 5]
+    assert all(len(l.split("\t")) == 7 for l in out.strip().splitlines())
+    cli.main(["items", "--min-score", "7", "--hours", "200"])
+    assert item_ids(capsys.readouterr().out) == [3, 2]
+
+
+def test_junk_item_and_back(con, capsys):
+    add_item(con, 1, "Sponsored: buy our thing", score=1)
+    add_item(con, 2, "real news", score=8)
+    cli.main(["junk-item", "1", "99"])
+    assert capsys.readouterr().out.strip() == "1 of 2 headlines hidden"
+    cli.main(["items"])
+    assert item_ids(capsys.readouterr().out) == [2]
+    cli.main(["junked"])
+    assert item_ids(capsys.readouterr().out) == [1]
+    cli.main(["unjunk-item", "1"])
+    assert capsys.readouterr().out.strip() == "1 of 1 headlines put back"
+    cli.main(["items"])
+    assert item_ids(capsys.readouterr().out) == [2, 1]
