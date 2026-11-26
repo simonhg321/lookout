@@ -32,7 +32,7 @@ The Record adds context that is not in Microsoft's post: Salt Typhoon is the gro
 
 ## How it works, briefly
 
-- **It is a web application attack tool first.** Its built-in skills centre on websites and APIs: SQL injection, file upload flaws, sign-in bypass, and reading other users' records by changing an ID.
+- **It is a web application attack tool first.** Its built-in skills center on websites and APIs: SQL injection, file upload flaws, sign-in bypass, and reading other users' records by changing an ID.
 - **It runs as a team of AI agents.** One sets goals, one plans, several workers act with a real command line, and one writes up each confirmed finding with steps to repeat it. The loop runs until the goals are met or time runs out.
 - **It can use almost any AI model**, including models with the safety limits stripped out, and it switches models automatically when one refuses or runs out of quota. Microsoft's point: no single AI company can block it or see all of it.
 - **It uses ordinary tools.** Thirteen come built in (nmap, curl, Python and so on). Attackers commonly add eleven more (sqlmap, hydra, Metasploit, hashcat and others).
@@ -41,7 +41,7 @@ The Record adds context that is not in Microsoft's post: Salt Typhoon is the gro
 ## What it does once it finds a way in
 
 - **Looks for secrets straight away:** `.env` files, configuration files, private keys, the Linux password file, and the cloud service that hands out temporary credentials to servers.
-- **Tests what each credential can do,** then maps the organisation through Microsoft Graph.
+- **Tests what each credential can do,** then maps the organization through Microsoft Graph.
 - **Makes itself permanent** by adding its own credentials to cloud applications, assigning itself privileged roles, and leaving web shells on servers.
 - **Moves sideways** by reusing captured passwords over SSH and Windows remote management, and runs the standard Active Directory attacks (Kerberoasting, DCSync).
 - **Takes data** by dumping databases and mass-reading cloud storage.
@@ -49,7 +49,7 @@ The Record adds context that is not in Microsoft's post: Salt Typhoon is the gro
 
 ## How you would notice it
 
-Microsoft calls behaviour "the most reliable and durable signal," because attackers change addresses and labels easily. The behaviours:
+Microsoft calls behavior "the most reliable and durable signal," because attackers change addresses and labels easily. The behaviors:
 
 - **Bursts no person could produce.** Hundreds of requests from one source in a short time. Microsoft's query flags one address requesting 100 or more different pages in a minute with 50 or more errors.
 - **A web server starting a command line.** The web server process launching a shell or PowerShell, especially many different commands within five minutes.
@@ -98,14 +98,14 @@ ARTEX is one of four frameworks the article lists as involved in recent breaches
 
 - **The speed sets the response time.** If privileged access can come in under three hours, a detection that waits for the next business day is too late.
 - **Applications are identities too.** The ConnectWise case went through application credentials and an already-approved third-party app, not through a person's password.
-- **The attack favours the neglected edge:** the old portal, the forgotten test system, the secret left in a configuration file.
-- **Being loud is the weakness.** Everything in the list above shows up in logs that most large organisations already can collect. The question is whether they are collected, and whether anyone acts on them in time.
+- **The attack favors the neglected edge:** the old portal, the forgotten test system, the secret left in a configuration file.
+- **Being loud is the weakness.** Everything in the list above shows up in logs that most large organizations already can collect. The question is whether they are collected, and whether anyone acts on them in time.
 
 ## Limits of this write-up
 
 - **I read the three pages named at the top, not the reports they link to.** That includes the earlier Microsoft, Google, CrowdStrike, Huntress and Wiz reports.
 - **Microsoft's alerts are not ARTEX-specific.** Microsoft says the long list of Defender alerts it gives "can be triggered by unrelated threat activity," and that other AI attack frameworks behave in much the same way.
-- **Microsoft gives no counts** of victims or affected organisations in this post.
+- **Microsoft gives no counts** of victims or affected organizations in this post.
 - **The Record reports things Microsoft's post does not say.** It says the New York Times and NextGov reported ARTEX was allegedly used in attacks on U.S. intelligence agencies, and it describes the ConnectWise attackers as Chinese state-backed. I have not read those reports, and the Microsoft post itself does not name a country for Storm-0940.
 - **The hunting queries are in Microsoft's post in full.** They are written for Microsoft Defender and Microsoft Sentinel and are not reproduced here.
 

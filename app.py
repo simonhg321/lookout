@@ -191,10 +191,10 @@ def _share():
 @bp.get("/")
 def index():
     posts = g.con.execute("SELECT * FROM posts WHERE status!='junk' ORDER BY updated DESC").fetchall()
-    shelves = {"attack": [], "patch": [], "": []}  # a write-up sits on the shelf named by its tag; no tag = neither
+    shelves = {"attack": [], "fix": [], "": []}  # a write-up sits on the shelf named by its tag; no tag = neither
     for p in posts:
         tags = {t.strip().lower() for t in (p["tags"] or "").split(",")}
-        shelves["attack" if "attack" in tags else "patch" if "patch" in tags else ""].append(p)
+        shelves["attack" if "attack" in tags else "fix" if tags & {"fix", "patch"} else ""].append(p)
     starred = g.con.execute(
         "SELECT i.*, s.name AS source FROM items i JOIN sources s ON s.id=i.source_id "
         "WHERE i.starred=1 AND i.hidden=0 ORDER BY i.published DESC LIMIT 10").fetchall()

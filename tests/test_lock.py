@@ -479,18 +479,19 @@ def test_card_without_fonts_is_404(client, monkeypatch):
     assert client.get("/card.png").status_code == 404
 
 
-# ---- shelves: Attack and Patch ----
+# ---- shelves: Attack and Fix ----
 def test_home_shelves(client, con):
     t = db.now()
-    for slug, tags in (("a1", "attack,artex"), ("p1", " Patch ,outages"), ("f1", "about"), ("n1", "")):
+    for slug, tags in (("a1", "attack,artex"), ("x1", " Fix ,outages"), ("x2", "patch"), ("f1", "about"), ("n1", "")):
         con.execute("INSERT INTO posts (slug,title,body_md,author,tags,created,updated) VALUES (?,?,'b','simon',?,?,?)",
                     (slug, "Title " + slug, tags, t, t))
     con.commit()
     page = client.get("/").get_data(as_text=True)
-    i_attack, i_patch, i_more = page.index('id="attack"'), page.index('id="patch"'), page.index('id="more"')
-    assert i_attack < page.index("Title a1") < i_patch < page.index("Title p1") < i_more
+    i_attack, i_fix, i_more = page.index('id="attack"'), page.index('id="fix"'), page.index('id="more"')
+    assert i_attack < page.index("Title a1") < i_fix < page.index("Title x1") < i_more
+    assert i_fix < page.index("Title x2") < i_more  # the older tag still lands on the Fix shelf
     assert page.index("Title f1") > i_more and page.index("Title n1") > i_more
-    assert "Attack or patch?" in page
+    assert "Two halves of one problem." in page
 
 
 def test_home_empty_shelves(client):

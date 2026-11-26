@@ -6,7 +6,7 @@ Attackers are now using AI agents to run intrusions faster than a person can. Le
 
 A place where our team can read short, plain-English write-ups of AI-enabled threats and other security news that matters to a financial institution. It has two parts:
 
-- **Write-ups:** an advisory or report, reduced to what happened, why it matters to us, and what to do.
+- **Write-ups:** an advisory or report, reduced to what happened, why it matters to us, and what to do. They sit on two shelves. **Attack** covers what adversaries are doing and how to spot it. **Fix** covers the flood of newly found flaws, the rush to fix them, and what goes wrong when fixes are rushed.
 - **Feed:** headlines collected every 30 minutes from public security sources, scored for relevance so the important ones rise to the top.
 
 ## Why build it?
@@ -19,7 +19,7 @@ I was asked to help the team stay ahead of this. I would rather over-share early
 
 Trust it the way you would trust a sharp colleague's summary: useful, and worth checking before you act on it.
 
-- Every write-up links to its source. If a decision rides on a detail, read the source.
+- Every write-up names its sources at the top, with a link wherever a public one exists. If a decision rides on a detail, read the source.
 - Each write-up ends with a "limits" section that says what was not read or could not be confirmed.
 - Scores are based on a headline and a short summary only. A dull headline on an important story will score low. Use the score to decide what to read first, never as a verdict.
 - If you find an error, tell me. I will fix it and say so on the page.
@@ -32,7 +32,7 @@ That matters because headlines come from the open internet, and text on the inte
 
 ## Where does the information come from?
 
-Public sources only: FBI IC3, CISA, Microsoft, Google Threat Intelligence, SANS, Krebs on Security, BleepingComputer, The Record and The Hacker News. The list is on the Sources page and you can suggest more.
+Public sources only. The feed reads FBI IC3, CISA, Microsoft, Google Threat Intelligence, SANS, Krebs on Security, BleepingComputer, The Record, The Hacker News and Axios. The list is on the Sources page and you can suggest more. Write-ups also draw on published news reporting, such as Bloomberg, American Banker and Fortune, named at the top of each one.
 
 ## What should never go in Lookout?
 

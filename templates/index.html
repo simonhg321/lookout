@@ -15,19 +15,19 @@
   </ul>
 {% endmacro %}
 <section>
-  <h1>Attack or patch?</h1>
-  <p class="meta">Both sides of the AI security story. Attackers are getting faster. So is the fixing, and the fixing has costs of its own.</p>
+  <h1>Write-ups</h1>
+  <p class="meta">Two halves of one problem. Attackers are getting faster. Defenders are fixing faster too, and rushed fixes break things.</p>
   <h2 id="attack">Attack</h2>
-  <p class="meta">What adversaries are doing, and how to spot it.</p>
+  <p class="meta">What adversaries are doing, how to spot it, and what to do about it.</p>
   {{ shelf(shelves['attack'], 'No write-ups here yet.') }}
-  <h2 id="patch">Patch</h2>
-  <p class="meta">The flood of newly found flaws, the rush to fix them, and what the fixing breaks.</p>
-  {{ shelf(shelves['patch'], 'First write-up coming soon.') }}
+  <h2 id="fix">Fix</h2>
+  <p class="meta">The flood of newly found flaws, the rush to fix them, and what goes wrong when fixes are rushed.</p>
+  {{ shelf(shelves['fix'], 'First write-up coming soon.') }}
   {% if shelves[''] %}
   <h2 id="more">About Lookout</h2>
   {{ shelf(shelves[''], '') }}
   {% endif %}
-  {% if editor %}<p class="meta">A write-up goes on a shelf by its tag: <code>attack</code> or <code>patch</code>. <a href="{{ url_for('lk.junk') }}">Junked write-ups</a></p>{% endif %}
+  {% if editor %}<p class="meta">A write-up goes on a shelf by its tag: <code>attack</code> or <code>fix</code>. <a href="{{ url_for('lk.junk') }}">Junked write-ups</a></p>{% endif %}
 </section>
 {% if top %}
 <section>

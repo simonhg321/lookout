@@ -6,7 +6,7 @@
   <input id="title" name="title" value="{{ p.title if p else '' }}" required>
   <label for="body_md">Body (markdown)</label>
   <textarea id="body_md" name="body_md" rows="28">{{ p.body_md if p else '' }}</textarea>
-  <label for="tags">Tags (comma separated; start with <code>attack</code> or <code>patch</code> to put it on that shelf)</label>
+  <label for="tags">Tags (comma separated; start with <code>attack</code> or <code>fix</code> to put it on that shelf)</label>
   <input id="tags" name="tags" value="{{ p.tags if p else '' }}">
   <label for="source_url">Source link</label>
   <input id="source_url" name="source_url" value="{{ p.source_url if p else '' }}">
