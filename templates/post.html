@@ -1,5 +1,12 @@
 {% extends "base.html" %}
 {% block title %}{{ p.title }} · Lookout{% endblock %}
+{% block share %}
+<meta property="og:title" content="{{ p.title }}">
+<meta property="og:description" content="A Lookout write-up: what happened, why it matters, and what to do, in plain language.">
+<meta property="og:image" content="{{ site_url }}/post/{{ p.slug }}/card.png">
+<meta property="og:url" content="{{ site_url }}/post/{{ p.slug }}">
+{% endblock %}
+{% block share_type %}article{% endblock %}
 {% block main %}
 <article>
   <h1>{{ p.title }}</h1>

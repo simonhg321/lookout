@@ -27,6 +27,7 @@ Lookout is young and runs in one place so far. As we develop it we will update t
 | `collect.py` | Reads every enabled feed and stores new headlines |
 | `rank.py` | Scores new headlines with a Claude model |
 | `passkeys.py` | Passkey (WebAuthn) storage, enrollment and sign-in |
+| `card.py`, `fonts/` | Share cards: the picture shown when a link is pasted into a chat. Fonts are Liberation Serif (SIL Open Font License). |
 | `cli.py` | Post write-ups, add sources and manage passkeys from a shell |
 | `db.py` | The SQLite schema |
 | `install.sh`, `gate.sh` | Put the app behind Apache with systemd, and choose how it is guarded |
@@ -41,7 +42,7 @@ Needs Python 3.10 or newer.
 
 ```sh
 python3 -m venv venv
-venv/bin/pip install flask gunicorn bleach markdown webauthn==3.0.1 feedparser requests beautifulsoup4 anthropic
+venv/bin/pip install flask gunicorn bleach markdown webauthn==3.0.1 pillow feedparser requests beautifulsoup4 anthropic
 
 export LOOKOUT_SECRET=$(python3 -c 'import secrets; print(secrets.token_hex(32))')
 export LOOKOUT_RP_ID=localhost

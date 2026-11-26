@@ -431,3 +431,49 @@ def test_same_client_holds_one_challenge(client, con):
     token = passkeys.new_enroll_token(con)
     assert post_json(client, "/enroll/options", {"token": token}).status_code == 200
     assert con.execute("SELECT COUNT(*) FROM challenges").fetchone()[0] == 1
+
+
+# ---- share cards ----
+PNG = b"\x89PNG\r\n\x1a\n"
+
+
+def png_size(data):
+    assert data[:8] == PNG
+    return int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
+
+
+def test_site_card(client):
+    pytest.importorskip("PIL")
+    r = client.get("/card.png")
+    assert r.status_code == 200 and r.mimetype == "image/png"
+    assert png_size(r.data) == (1200, 630)
+
+
+def test_post_card_and_tags(client, con):
+    pytest.importorskip("PIL")
+    t = db.now()
+    long_title = "A very long title " * 12
+    con.execute("INSERT INTO posts (slug,title,body_md,author,tags,created,updated) VALUES ('p1',?,'b','simon','ai-threats,x',?,?)",
+                (long_title, t, t))
+    con.execute("INSERT INTO posts (slug,title,body_md,author,created,updated) VALUES ('p2','<b>&\"q\"',  'b','simon','bad',?)", (t,))
+    con.commit()
+    for slug in ("p1", "p2"):
+        r = client.get(f"/post/{slug}/card.png")
+        assert r.status_code == 200 and png_size(r.data) == (1200, 630)
+    assert client.get("/post/nope/card.png").status_code == 404
+    page = client.get("/post/p2").get_data(as_text=True)
+    assert '<meta property="og:image" content="http://localhost/post/p2/card.png">' in page
+    assert '<meta property="og:title" content="&lt;b&gt;&amp;&#34;q&#34;">' in page
+    assert '<meta property="og:type" content="article">' in page
+    home = client.get("/").get_data(as_text=True)
+    assert '<meta property="og:image" content="http://localhost/card.png">' in home
+    assert '<meta property="og:type" content="website">' in home
+
+
+def test_card_without_fonts_is_404(client, monkeypatch):
+    pytest.importorskip("PIL")
+    import card
+    monkeypatch.setattr(card, "FONT_DIR", "/nonexistent")
+    import app as appmod
+    appmod._cards.clear()
+    assert client.get("/card.png").status_code == 404

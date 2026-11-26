@@ -143,6 +143,49 @@ def get_post(slug):
     return p
 
 
+# ---------- share cards (the picture shown when a link is pasted into Teams, Slack or Messages) ----------
+
+_cards = {}  # (title, small print) -> PNG bytes. A handful of write-ups, so no need to ever empty it.
+
+
+def _card(key):
+    """PNG bytes for the site card (key None) or a write-up card. 404 if Pillow or the fonts are missing."""
+    if key not in _cards:
+        try:
+            import card
+            _cards[key] = card.site_card() if key is None else card.post_card(*key)
+        except (ImportError, OSError):
+            abort(404)
+        if len(_cards) > 500:
+            _cards.pop(next(iter(_cards)))
+    return Response(_cards[key], mimetype="image/png")
+
+
+def card_date(iso):
+    try:
+        return dt.datetime.strptime(iso, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.timezone.utc).astimezone(TZ).strftime("%-d %B %Y")
+    except (ValueError, TypeError):
+        return ""
+
+
+@bp.get("/card.png")
+def site_card():
+    return _card(None)
+
+
+@bp.get("/post/<slug>/card.png")
+def post_card(slug):
+    p = get_post(slug)
+    tag = (p["tags"] or "").split(",")[0].strip()
+    meta = " \u00b7 ".join(x for x in (card_date(p["created"]), tag) if x)
+    return _card((p["title"], meta))
+
+
+@bp.app_context_processor
+def _share():
+    return {"site_url": passkeys.ORIGIN + PREFIX}
+
+
 # ---------- pages ----------
 
 @bp.get("/")
