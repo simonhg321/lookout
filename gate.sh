@@ -118,6 +118,10 @@ esac
 
 [ "$(id -u)" = 0 ] || { echo "run with sudo" >&2; exit 1; }
 [ -f "$LOC" ] || { echo "$LOC not found: run install.sh first" >&2; exit 1; }
+if [ "$(mode_of "$LOC")" = moved ] && [ "$MODE" != status ]; then
+  echo "Lookout has moved to its own hostname (host.sh), so gate.sh no longer applies. To go back: sudo $APP/host.sh --undo" >&2
+  exit 1
+fi
 
 if [ "$MODE" = status ]; then
   echo "mode: $(mode_now)"

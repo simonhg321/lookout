@@ -30,6 +30,7 @@ Lookout is young and runs in one place so far. As we develop it we will update t
 | `cli.py` | Post write-ups, add sources and manage passkeys from a shell |
 | `db.py` | The SQLite schema |
 | `install.sh`, `gate.sh` | Put the app behind Apache with systemd, and choose how it is guarded |
+| `host.sh` | Move the app from a path on a shared site to a hostname of its own |
 | `setkey.sh`, `setsecret.sh` | Store the API key and the session secret in `.env` |
 | `seed/` | Example write-ups in Markdown |
 | `tests/` | pytest suite, including a software passkey for sign-in tests |

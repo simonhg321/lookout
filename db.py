@@ -4,6 +4,24 @@ import sqlite3
 import datetime as dt
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+SITE_KEYS = ("LOOKOUT_PREFIX", "LOOKOUT_RP_ID", "LOOKOUT_ORIGIN")
+
+
+def load_site_env(path=None):
+    """Where the site lives (path prefix, passkey domain, full address), from .env, so the web app and cli.py
+    agree. Values already in the environment win. Only these three keys are read: the file also holds an
+    API key that must stay out of the web app's environment."""
+    try:
+        with open(path or os.path.join(HERE, ".env"), encoding="utf-8") as f:
+            for line in f:
+                k, sep, v = line.strip().partition("=")
+                if sep and k.strip() in SITE_KEYS:
+                    os.environ.setdefault(k.strip(), v.strip().strip("\"'"))
+    except OSError:
+        pass
+
+
+load_site_env()
 DB_PATH = os.environ.get("LOOKOUT_DB", os.path.join(HERE, "data", "lookout.db"))
 
 SCHEMA = """

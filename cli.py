@@ -21,6 +21,8 @@ PREFIX_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "prefix.t
 
 
 def public_prefix():
+    if "LOOKOUT_PREFIX" in os.environ:  # set on purpose (may be empty: Lookout on its own hostname)
+        return os.environ["LOOKOUT_PREFIX"].rstrip("/")
     if os.path.exists(PREFIX_FILE):
         with open(PREFIX_FILE) as f:
             h = re.sub(r"[^a-f0-9]", "", f.read().strip())
@@ -28,7 +30,7 @@ def public_prefix():
             print("prefix.txt has no usable prefix; set LOOKOUT_PREFIX or fix the file", file=sys.stderr)
             sys.exit(1)
         return "/x-" + h + "/lookout"
-    return os.environ.get("LOOKOUT_PREFIX", "")
+    return ""
 
 
 def main(argv=None):

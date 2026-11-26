@@ -1,3 +1,4 @@
+import os
 import re
 import sys
 
@@ -37,12 +38,34 @@ def test_link_token_is_valid(con, capsys):
 
 
 def test_link_prefix_from_file_and_env(con, capsys, tmp_path, monkeypatch):
-    monkeypatch.setenv("LOOKOUT_PREFIX", "/env")
-    cli.main(["passkey-link"])
-    assert link_token(capsys.readouterr().out)[0] == "/env"
     (tmp_path / "prefix.txt").write_text(" ab12\n")
     cli.main(["passkey-link"])
     assert link_token(capsys.readouterr().out)[0] == "/x-ab12/lookout"
+    monkeypatch.setenv("LOOKOUT_PREFIX", "/env/")  # the environment wins over the file
+    cli.main(["passkey-link"])
+    assert link_token(capsys.readouterr().out)[0] == "/env"
+    monkeypatch.setenv("LOOKOUT_PREFIX", "")  # own hostname: set, and empty
+    cli.main(["passkey-link"])
+    assert link_token(capsys.readouterr().out)[0] == ""
+
+
+def test_site_env_file(tmp_path, monkeypatch):
+    f = tmp_path / ".env"
+    f.write_text("ANTHROPIC_API_KEY=secret-key\nLOOKOUT_PREFIX=\nLOOKOUT_RP_ID='lookout.example.org'\n"
+                 "LOOKOUT_ORIGIN=https://lookout.example.org\nLOOKOUT_SECRET=s\n")
+    for k in ("LOOKOUT_PREFIX", "LOOKOUT_RP_ID", "ANTHROPIC_API_KEY", "LOOKOUT_SECRET"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("LOOKOUT_ORIGIN", "https://already.set")
+    db.load_site_env(str(f))
+    try:
+        assert os.environ["LOOKOUT_PREFIX"] == ""
+        assert os.environ["LOOKOUT_RP_ID"] == "lookout.example.org"
+        assert os.environ["LOOKOUT_ORIGIN"] == "https://already.set"  # the environment wins
+        assert "ANTHROPIC_API_KEY" not in os.environ and "LOOKOUT_SECRET" not in os.environ
+    finally:
+        os.environ.pop("LOOKOUT_PREFIX", None)
+        os.environ["LOOKOUT_RP_ID"] = "localhost"
+    db.load_site_env(str(tmp_path / "missing"))  # no file is fine
 
 
 def test_list_and_remove(con, capsys):

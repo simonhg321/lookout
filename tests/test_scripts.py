@@ -134,6 +134,8 @@ def test_syntax():
     assert r.returncode == 0, r.stderr
     r = run(["bash", "-n", str(ROOT / "setsecret.sh")])
     assert r.returncode == 0, r.stderr
+    r = run(["bash", "-n", str(ROOT / "host.sh")])
+    assert r.returncode == 0, r.stderr
 
 
 # ---- review round 1 ----
@@ -269,3 +271,60 @@ def test_mode_of(tmp_path, name, text, want):
     r = run(["bash", str(ROOT / "gate.sh"), "mode-of", str(f)])
     assert r.returncode == 0, r.stderr
     assert r.stdout.strip() == want
+
+
+# ---- host.sh: Lookout on its own hostname ----
+def host(app, *args, env=None):
+    e = {"LOOKOUT_APP": str(app)}
+    e.update(env or {})
+    return run(["bash", str(ROOT / "host.sh"), *args], env=e)
+
+
+def test_host_print(app):
+    r = host(app, "print", "lookout.example.org", env={"LOOKOUT_FALLBACK_CERT": "/certs/main"})
+    assert r.returncode == 0, r.stderr
+    out = r.stdout
+    assert "ServerName lookout.example.org" in out
+    assert "ProxyPass        / http://127.0.0.1:8780/" in out
+    assert "SSLCertificateFile    /certs/main/fullchain.pem" in out
+    assert "${APACHE_LOG_DIR}/lookout-error.log" in out
+    assert "Redirect permanent / https://lookout.example.org/" in out
+    assert "gate-mode: moved" in out
+    assert f'RedirectMatch 302 "^/x-{HEX}/lookout(/.*)?$" "https://lookout.example.org$1"' in out
+    for bad in ("AuthType", "Require valid-user"):
+        assert bad not in out
+
+
+@pytest.mark.parametrize("bad", ["", "nodots", "UPPER.example.org", "a b.example.org", "x.example.org/path",
+                                 "-x.example.org", "x..example.org", '"; rm -rf /"'])
+def test_host_print_refuses_bad_names(app, bad):
+    r = host(app, "print", bad)
+    assert r.returncode != 0
+    assert "ServerName" not in r.stdout
+
+
+def test_host_needs_root(app):
+    if os.geteuid() == 0:
+        pytest.skip("running as root")
+    for args in (["lookout.example.org"], ["--undo"]):
+        r = host(app, *args)
+        assert r.returncode != 0
+        assert "run with sudo" in r.stderr
+
+
+def test_host_no_args_is_usage(app):
+    r = host(app)
+    assert r.returncode != 0 and "usage:" in r.stderr
+
+
+def test_gate_refuses_after_move_text():
+    """gate.sh reads the moved marker that host.sh writes."""
+    assert "gate-mode: moved" in (ROOT / "host.sh").read_text()
+    assert '= moved ]' in (ROOT / "gate.sh").read_text()
+
+
+def test_mode_of_moved(tmp_path):
+    f = tmp_path / "loc"
+    f.write_text('# Lookout moved to its own hostname (x.example.org). gate-mode: moved\nRedirectMatch 302 "^/a(/.*)?$" "https://x$1"\n')
+    r = run(["bash", str(ROOT / "gate.sh"), "mode-of", str(f)])
+    assert r.stdout.strip() == "moved"
